@@ -16,6 +16,11 @@ cp config.example.yaml config.yaml    # your devices
 `check Printer` polls just one device, which is the quickest way to debug credentials.
 Changes made on the Admin page are live at once. After editing `config.yaml` by hand, restart.
 
+## Licence
+
+This software is offered under GPL-3.0-or-later terms.  Use at your own risk - there is no support for this software but if you log an Issue in Github I will try to resolve.
+
+
 ## Pages
 
 - **Dashboard**: drag a tile by its handle (or focus the handle and use the arrow keys). Tiles can
