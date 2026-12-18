@@ -11,12 +11,37 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env                  # SNMP passwords and community strings
 cp config.example.yaml config.yaml    # your devices
+.venv/bin/python -m homenms set-password   # create the admin login
 .venv/bin/python -m homenms check     # poll everything once and print the results
 .venv/bin/python -m homenms           # dashboard on http://127.0.0.1:8080
 ```
 
+`set-password` asks for a username (`admin` unless you type another) and a password of at least 10
+characters, and keeps only a salted hash of it in `auth.json`, next to `config.yaml`. Run it again
+to change either; that also logs out every open session, without a restart. Until it has been run,
+the Admin page's login screen shows this command instead.
+
 `check Printer` polls just one device, which is the quickest way to debug credentials.
 Changes made on the Admin page are live at once. After editing `config.yaml` by hand, restart.
+
+## Where things are kept
+
+Everything stays in the app's folder, next to `config.yaml`:
+
+| File | What's in it |
+|---|---|
+| `config.yaml` | devices, websites, credentials (by name only), site name and logo setting |
+| `.env` | passwords, SNMP keys and community strings, the TV key |
+| `auth.json` | the admin username and password hash |
+| `homenms.db` | the SQLite database: metrics, logs, traffic, device names and favicons |
+| `site-logo` | the logo uploaded on the Admin page |
+
+The database's place is set by `database:` in `config.yaml` (relative to that file, or an absolute
+path). It runs in WAL mode, so you'll also see `homenms.db-wal` and `homenms.db-shm` beside it while
+the app runs. Metrics are kept for `retention_days` (30) and logs for `log_retention_days` (7) or
+`log_max_lines` per log, whichever comes first. To back it up while the app runs, use
+`sqlite3 homenms.db ".backup backup.db"` rather than copying the file. Delete it (with the app
+stopped) to start afresh; it is recreated on the next start.
 
 ## Licence
 
