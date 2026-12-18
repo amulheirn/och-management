@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Traffic – <!--site--></title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%230aac23'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1><!--logo--><span id="site"><!--site--></span></h1>
+  <p id="summary" role="status"></p>
+  <nav><a href="/">Dashboard</a><a href="/websites">Websites</a><a href="/traffic" aria-current=page>Traffic</a><a href="/admin">Admin</a></nav>
+</header>
+<main id="content" hidden>
+  <div class="heading filters">
+    <select id="source" aria-label="Firewall" hidden></select>
+    <div id="ranges" class="segmented" role="group" aria-label="Time range"></div>
+  </div>
+  <section aria-labelledby="flows-title">
+    <div class="heading"><h2 id="flows-title">Traffic between interfaces</h2>
+      <span class="muted">Click a band or an interface for detail</span></div>
+    <div id="flows" class="panel pad"></div>
+  </section>
+  <section aria-labelledby="talkers-title">
+    <div class="heading"><h2 id="talkers-title">Top talkers</h2>
+      <span class="legend"><span><span class="key down"></span>Download</span><span><span class="key up"></span>Upload</span></span></div>
+    <div id="talkers" class="grid"></div>
+  </section>
+  <section id="viewer" class="panel" aria-labelledby="viewer-title">
+  <div class="bar">
+    <h2 id="viewer-title"></h2><span id="viewer-state" class="muted"></span>
+    <input id="search" type="search" placeholder="Search…" aria-label="Search log" maxlength="200">
+    <div id="levels" class="levels" role="group" aria-label="Levels shown (click to hide or show)"></div>
+  </div>
+  <div id="lines" class="log" tabindex="0" aria-label="Log lines"></div>
+  <button id="latest" hidden>Jump to latest ↓</button>
+</section>
+</main>
+
+<dialog id="flow" class="drawer" aria-labelledby="flow-title">
+  <div class="bar"><h2 id="flow-title"></h2><span id="flow-range" class="muted"></span>
+    <button class="close" aria-label="Close">✕</button></div>
+  <div id="flow-body" class="body"></div>
+</dialog>
+
+<div id="tooltip" hidden></div>
+<script src="/static/common.js"></script>
+<script src="/static/logview.js"></script>
+<script src="/static/flows.js"></script>
+<script src="/static/traffic.js"></script>
+</body>
+</html>

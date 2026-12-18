@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Websites – <!--site--></title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%230aac23'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1><!--logo--><span id="site"><!--site--></span></h1>
+  <p id="summary" role="status"></p>
+  <nav><a href="/">Dashboard</a><a href="/websites" aria-current=page>Websites</a><a href="/traffic">Traffic</a><a href="/admin">Admin</a></nav>
+</header>
+<main>
+  <section class="panel sites" aria-label="Websites"><ul id="sites"></ul></section>
+</main>
+<div id="tooltip" hidden></div>
+<script src="/static/common.js"></script>
+<script src="/static/websites.js"></script>
+</body>
+</html>

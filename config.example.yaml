@@ -1,0 +1,127 @@
+# Copy to config.yaml and edit. ${NAME} is read from the environment or .env.
+server:
+  host: 127.0.0.1      # 0.0.0.0 exposes it to your LAN
+  require_login: false # true: the dashboard needs the admin login too, not just the admin page
+  port: 8080
+
+database: homenms.db
+retention_days: 30
+poll_interval: 60      # seconds; any device can override it
+
+# Devices push syslog here. Only started if a device below has a syslog log.
+syslog:
+  host: 0.0.0.0
+  port: 5514           # use 514 if a device can't be told to use another port
+log_retention_days: 7
+# vpn: [Example Networks, 198.51.100.7]   # more networks to mark as VPN in the top destinations
+log_max_lines: 200000  # per log, whichever limit is hit first
+
+credentials:
+  home_v3:
+    version: 3
+    username: ${SNMP_V3_USER}
+    auth_protocol: sha         # md5 sha sha224 sha256 sha384 sha512
+    auth_key: ${SNMP_V3_AUTH_KEY}
+    priv_protocol: aes         # des 3des aes aes192 aes256 (aes192c/aes256c for Cisco-style)
+    priv_key: ${SNMP_V3_PRIV_KEY}
+  cameras_v2:
+    version: 2c
+    community: ${CAMERA_COMMUNITY}
+
+# site: {name: Home network}   # the logo is set on the Admin page
+
+devices:
+  - name: Firewall
+    type: firewall             # firewall | printer | camera | server | accesspoint | switch | nas | battery | other
+    host: 192.168.1.1
+    poll_interval: 30
+    checks:
+      ping: {}                 # remove if the firewall drops ICMP
+      snmp:
+        credential: home_v3
+        # Only track these interfaces (default: all), and warn if one goes down.
+        # interfaces: [wan, lan]
+        # Interface graphed on the card (default: the busiest one).
+        # traffic_interface: wan
+        # Extra vendor-specific values, by numeric OID (FortiGate CPU, memory and
+        # sessions are picked up automatically):
+        # metrics:
+        #   - {label: Temperature, oid: 1.3.6.1.4.1.99999.1.0, unit: "°C", warn_above: 70}
+    logs:
+      # Point the firewall's remote logging at this machine, UDP port 5514.
+      # Traffic logs get their own page and feed the top talkers.
+      - {type: syslog, page: traffic}
+      # Everything else goes in a window on the front page. FortiGate lines are sorted
+      # between the two by content, whichever port they arrive on.
+      - {type: syslog, label: System logs, port: 5515}
+      # - {type: syslog, source_ip: 192.168.1.254}   # if it sends from another address
+
+  - name: Printer
+    type: printer
+    host: 192.168.1.20
+    poll_interval: 300
+    # thresholds: {supply: 15}   # warn at or below this % (also: cpu, memory, storage)
+    checks:
+      ping: {}
+      snmp: {credential: home_v3}
+
+  - name: Kitchen AirPort
+    type: accesspoint
+    host: 192.168.1.40
+    checks:
+      ping: {}
+      airport: {name: Kitchen}   # Apple AirPort, by its name in AirPort Utility
+      # snmp: {credential: airports}   # v2c, community usually public: lists Wi-Fi clients (802.11n models)
+
+  - name: Remote Server
+    type: server
+    host: server.example.com   # an alias from ~/.ssh/config works for logs too
+    checks:
+      ping: {}
+    logs:
+      # Uses your normal ssh keys. Run "ssh <host>" once by hand first to accept its host key.
+      - {type: ssh, label: System, journal: true}             # or journal: nginx.service
+      # - {type: ssh, label: Web, file: /var/log/nginx/access.log, user: admin}
+      # - {type: ssh, label: Docker, command: docker logs -f --tail 0 myapp 2>&1}
+
+  - name: Front Door Camera
+    type: camera
+    host: 192.168.1.31
+    checks:
+      ping: {}
+      snmp:
+        credential: cameras_v2
+        # bulk: false            # try this if the camera times out on table walks
+
+  - name: Garage Camera
+    type: camera
+    host: 192.168.1.32
+    checks:
+      ping: {}
+      snmp: {credential: cameras_v2}
+
+  # - name: NAS
+  #   type: nas                  # on a Synology this adds disk and volume health
+  #   host: 192.168.1.40
+  #   checks:
+  #     ping: {}
+  #     snmp: {credential: home_v3}
+  #   # vendor: synology         # icon: auto (default), none, or a name
+  #   card:                      # what the dashboard card shows, in order (default: the usual)
+  #     - graph: if.eth0         # graph | bar | number
+  #     - graph: cpu
+  #     - bar: storage./volume1
+
+  # - name: Home battery
+  #   type: battery
+  #   host: 192.168.1.50
+  #   checks:
+  #     ping: {}
+  #     sigenergy: {}            # Modbus TCP, read only
+
+  # - name: Office switch
+  #   type: switch
+  #   host: 192.168.1.60
+  #   checks:
+  #     ping: {}
+  #     netgear: {}              # Netgear Plus switches, which have no SNMP

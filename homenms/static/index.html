@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><!--site--></title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%230aac23'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1><!--logo--><span id="site"><!--site--></span></h1>
+  <p id="summary" role="status"></p>
+  <nav><select id="hidden" aria-label="Hidden tiles" hidden></select><button id="reset" class="action" title="Put every tile back where it started">Reset layout</button><a href="/" aria-current=page>Dashboard</a><a href="/websites">Websites</a><a href="/traffic">Traffic</a><a href="/admin">Admin</a></nav>
+</header>
+<main><div id="tiles"></div></main>
+
+<dialog id="detail" class="drawer" aria-labelledby="detail-title">
+  <div class="bar">
+    <h2 id="detail-title"></h2><span id="detail-status"></span>
+    <a id="detail-edit" class="action">Edit device</a>
+    <button class="close" aria-label="Close">✕</button>
+  </div>
+  <div class="body">
+    <div id="detail-alerts"></div>
+    <div id="detail-clients"></div>
+    <div id="ranges" class="segmented" role="group" aria-label="Time range"></div>
+    <div id="detail-charts"></div>
+    <div id="detail-info"></div>
+  </div>
+</dialog>
+
+<dialog id="viewer" class="full" aria-labelledby="viewer-title">
+  <div class="bar">
+    <h2 id="viewer-title"></h2><span id="viewer-state" class="muted"></span>
+    <input id="search" type="search" placeholder="Search…" aria-label="Search log" maxlength="200">
+    <div id="levels" class="levels" role="group" aria-label="Levels shown (click to hide or show)"></div>
+    <button class="close" aria-label="Close">✕</button>
+  </div>
+  <div id="lines" class="log" tabindex="0" aria-label="Log lines"></div>
+  <button id="latest" hidden>Jump to latest ↓</button>
+</dialog>
+
+
+<div id="tooltip" hidden></div>
+<script src="/static/common.js"></script>
+<script src="/static/vendors.js"></script>
+<script src="/static/tiles.js"></script>
+<script src="/static/logview.js"></script>
+<script src="/static/energy.js"></script>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>

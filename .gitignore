@@ -1,0 +1,24 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+config.yaml
+*.db
+*.db-*
+auth.json
+config.yaml.bak
+*.tmp
+site-logo
+
+# Other secrets files, should any appear (.env.example is safe: placeholders only)
+.env.*
+!.env.example
+*.pem
+*.key
+# Editors, macOS and test output
+.DS_Store
+.vscode/
+.idea/
+*.log
+.coverage
+htmlcov/

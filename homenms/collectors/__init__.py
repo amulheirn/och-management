@@ -1,0 +1,17 @@
+"""Polling methods. To add one, subclass Collector and register it here."""
+from .base import Alert, CheckResult, Collector, Metric
+from .bonjour import AirportCollector
+from .cloud import CloudCollector
+from .http import HttpCollector
+from .ipp import IppCollector
+from .wifi import WifiCollector
+from .netgear import NetgearCollector
+from .ping import PingCollector
+from .sigenergy import SigenergyCollector
+from .snmp import SnmpCollector
+from .webos import WebOSCollector
+
+COLLECTORS = {"airport": AirportCollector, "cloud": CloudCollector, "ipp": IppCollector, "http": HttpCollector, "wifi": WifiCollector, "netgear": NetgearCollector, "ping": PingCollector, "sigenergy": SigenergyCollector,
+              "snmp": SnmpCollector, "webos": WebOSCollector}
+
+__all__ = ["Alert", "CheckResult", "Collector", "Metric", "COLLECTORS"]

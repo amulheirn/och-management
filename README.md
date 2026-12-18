@@ -1,0 +1,224 @@
+# Home NMS
+
+Polls devices on your home network, tails their logs, and shows it all on one dashboard.
+
+## Setup
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env                  # SNMP passwords and community strings
+cp config.example.yaml config.yaml    # your devices
+.venv/bin/python -m homenms check     # poll everything once and print the results
+.venv/bin/python -m homenms           # dashboard on http://127.0.0.1:8080
+```
+
+`check Printer` polls just one device, which is the quickest way to debug credentials.
+Changes made on the Admin page are live at once. After editing `config.yaml` by hand, restart.
+
+## Pages
+
+- **Dashboard**: drag a tile by its handle (or focus the handle and use the arrow keys). Tiles can
+  also be widened (logs up to four columns), minimised or hidden. The layout is remembered by each
+  browser. Access points and switches share
+  the LAN Infrastructure tile, and cameras share the Cameras tile (when there are two or more).
+- **Traffic**: a diagram of traffic between the firewall's interfaces, top talkers, and the traffic
+  log. Click a band (or an interface) for its hosts, applications and history, and a log line to see
+  it as it was sent. A band is as wide at each end as what that side sent, and takes the colour of
+  the side that sent more. Interfaces that are down are left out unless they carried traffic.
+- **Admin**: name the site and give it a logo; add, edit, rename, test and delete devices; choose what
+  each device's card shows; manage SNMP credentials. Create the login first with
+  `.venv/bin/python -m homenms set-password`; the same command changes it later.
+
+The Admin page edits `config.yaml`, keeping your comments, and leaves the previous version in
+`config.yaml.bak`. Passwords go to `.env` and are never shown again.
+
+## Home batteries (Sigenergy)
+
+The `battery` device type reads a Sigenergy system over Modbus TCP: charge, solar, home, battery and
+grid power, today's energy, and alarms. It never writes. The installer has to enable Modbus TCP on the
+system. For a second inverter or another port, set `sigenergy: {inverter: 2, port: 502}` in the file.
+
+The **Energy** tile shows where each day's energy came from (solar, battery, grid) and where it went
+(home, battery, grid); use ‹ › for earlier days, back as far as `retention_days`. The totals are the
+battery's own. The split between them comes from the power readings at each poll, shared out the way
+the battery prioritises (solar to the home first, then the battery, then the grid); for hours when
+the app wasn't running, the same rule is applied to whatever the totals don't otherwise explain.
+
+## LG TVs (webOS)
+
+The `tv` device type is shown as **Off** (grey, no alert) when it isn't answering, rather than down.
+The `webos` check reads an LG webOS TV over its local API: on, standby or screen saver, what it's
+showing (app, input or live TV channel), model and software. Pair it once, with the TV switched on:
+
+    python -m homenms pair-tv 192.168.10.123
+
+Accept the prompt on the TV with its remote. The key is saved in `.env` as `NMS_LGTV_KEY`; use it as
+`webos: {key: '${NMS_LGTV_KEY}'}`. Pairing asks only for permission to read, so the key can't change
+anything on the TV. Give the TV a fixed address; if it does change, update `host` (the key still works).
+
+## Cloud-only devices (X-Sense alarm hubs)
+
+Some devices have no local interface at all and talk only to their maker's servers. The `cloud` check
+watches the firewall's traffic log for the device's connection to them, and warns when it hasn't been
+seen for a while: `cloud: {service: X-Sense, port: 8883, within: 600}` (seconds). For an alarm hub that
+matters, as its app stops getting fire and intrusion alerts. It needs a firewall with a traffic log
+(`page: traffic`) that logs long sessions while they're open (FortiGate interim logs, the default).
+The sensors themselves are only visible through the maker's cloud and app.
+
+## Printers
+
+Two or more printers share one Printers tile. Minimised, it (or a lone printer's card) still shows
+the ink levels; restored, it adds pages printed, uptime and the network graph.
+
+SNMP printers show their ink or toner as bars on the card and as one graph in the detail view, with
+pages printed per day over the last two weeks. Printers without SNMP, such as Canon SELPHY photo
+printers, can use the `ipp` check instead (the printing protocol, port 631): state, problems such
+as no paper, supplies where the printer reports them, and the paper loaded. For a printer that
+switches itself off when idle, add `sleeps: true` so it shows as off rather than down.
+
+## Cars (and anything else that comes and goes on the Wi-Fi)
+
+A car's Wi-Fi only joins for a few minutes after it is switched on or parked. The `wifi` check
+looks for its MAC address in the AirPorts' client lists and the firewall's logs (DHCP and traffic),
+and says where it is parked: `there` when it joined the access point named `ap`, `elsewhere` on
+any other. When it isn't on the Wi-Fi it shows as off, with where and when it was last seen.
+
+```yaml
+  - name: Fiat 500e
+    type: car
+    host: 192.168.10.116
+    checks:
+      wifi: {mac: 00:00:5e:00:53:01, ap: Garage AirPort, there: On the drive, elsewhere: On the road}
+```
+
+A car with the Fiat vendor icon is shown with a picture of a Fiat 500e (`static/cars/fiat-500e.png`:
+Stellantis media press photo "Nuova 500 La Prima berlina", background removed), greyed out while
+its Wi-Fi isn't connected.
+
+## Websites
+
+Web pages listed under `websites:` (or added on the Admin page) are checked from here and shown
+on the Websites page with their icon, up or down, and response times when clicked. A redirect
+counts as up, which suits pages behind a sign-in such as Cloudflare Access; add `expect: 200`
+to require the page itself. Certificates running out within 14 days raise a warning.
+
+```yaml
+websites:
+  - {name: Blog, url: "https://blog.example.com/"}
+  - {name: Internal app, url: "https://app.example.com/", expect: 200, poll_interval: 120}
+```
+
+## If an address changes
+
+Devices are found by the `host` you enter, so give each one a fixed address with a DHCP reservation,
+or use a host name your DNS keeps up to date. Syslog is matched by sender address in the same way.
+
+## Status
+
+- **Up**: every check passed and nothing needs attention.
+- **Warning**: a check failed but another passed, or there is an alert (low toner, paper jam, high CPU...).
+- **Down**: every check failed.
+
+## Logs
+
+- **syslog**: point the device's remote logging at this machine, UDP port 5514. Messages are
+  matched to a device by sender address; anything else is ignored and noted in the app's output.
+  Several devices can share the port: each gets its own window. On a Synology: Log Center >
+  Log Sending, UDP, IETF format.
+- **ssh**: runs `journalctl -f` or `tail -F` on a server using your normal SSH keys. Passwords are
+  not supported. Run `ssh <host>` by hand once first to accept the host key. Lines written while
+  disconnected are not fetched later.
+
+## Traffic and system logs (FortiGate)
+
+Traffic logs go to port 5514 and everything else to port 5515. On the FortiGate:
+
+```
+config log syslogd setting
+    set status enable
+    set server <this machine's IP>
+    set port 5514
+    set mode udp
+    set format default
+end
+config log syslogd filter
+    set severity information
+    set forward-traffic enable
+end
+config log syslogd2 setting
+    set status enable
+    set server <this machine's IP>
+    set port 5515
+    set mode udp
+    set format default
+end
+config log syslogd2 filter
+    set severity information
+    set forward-traffic disable
+    set local-traffic disable
+    set multicast-traffic disable
+    set sniffer-traffic disable
+end
+```
+
+The first server still sends events as well as traffic. That's fine: lines are sorted by what they
+are, and a line that arrives on both ports is kept once.
+
+Then set **Log Allowed Traffic: All Sessions** (`set logtraffic all`) on each policy you want counted.
+Bytes are counted when the firewall logs them: when a session closes, and periodically for long
+ones. Traffic between two devices on the same subnet never crosses the firewall, so it isn't seen.
+
+## Apple AirPorts
+
+The `airport` check reads the base station's Bonjour announcement (network name, channels,
+firmware). This machine must be on the same subnet.
+
+802.11n models also list their Wi-Fi clients over SNMP: add an `snmp` check with a v2c credential,
+community `public` unless it was changed in an old AirPort Utility. 802.11ac models have no SNMP.
+Client names come from the FortiGate's logs, and addresses from those or this machine's ARP table.
+
+## Netgear Plus switches
+
+Models such as the GS908E have no SNMP. The `netgear` check asks them for their model, name and firmware
+with Netgear's discovery protocol, which needs no password. 
+
+For port status, speed, traffic and errors, add a `web` credential with the switch's password on the Admin page
+and choose it for the check. Every poll then logs in to the switch's web page, reads two pages and logs out.
+It changes nothing. Written for the GS908E (firmware 1.7.0.3); other models may lay their pages out differently.
+The switch's counters wrap every 4 GB, so at a 60-second interval anything over about 570 Mbps reads low.
+Set "Check every" to 30 seconds if that matters.
+
+## Names of destinations
+
+Public addresses in the top talkers are looked up in reverse DNS, using this machine's DNS servers. The company
+running the network comes from Team Cymru's whois service (whois.cymru.com), and is shown when there is no DNS
+name. Both services therefore see the addresses. Answers are remembered for a day.
+
+Networks of well-known VPN services, such as Cato Networks and Zscaler, get a VPN badge. To add others, list
+company names, addresses or ranges in `config.yaml`:
+
+```yaml
+vpn: [Example Networks, 198.51.100.7, 203.0.113.0/24]
+```
+
+## Security
+
+The Admin page always needs the login. The dashboard and logs don't, unless you set
+`server.require_login: true`; do that before changing `server.host` to share it on your LAN. The
+app speaks plain HTTP, so on a LAN the password crosses the network unencrypted.
+`.env`, `auth.json` and `config.yaml` are git-ignored.
+SNMP v2c and syslog are unencrypted, so keep them on your LAN.
+
+## Adding a polling method
+
+Subclass `Collector` in `homenms/collectors/`, return a `CheckResult` from `poll()`, and add it to
+`COLLECTORS` in `homenms/collectors/__init__.py`. It can then be used under `checks:` in the config,
+and its metrics are stored and graphed automatically.
+
+## Tests
+
+```sh
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```

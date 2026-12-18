@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin – <!--site--></title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%230aac23'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1><!--logo--><span id="site"><!--site--></span></h1>
+  <p id="summary" role="status"></p>
+  <nav><button id="logout">Log out</button><a href="/">Dashboard</a><a href="/websites">Websites</a><a href="/traffic">Traffic</a><a href="/admin" aria-current=page>Admin</a></nav>
+</header>
+<main>
+  <p id="message" class="message" role="status"></p>
+  <div id="content" hidden>
+    <section class="panel pad"><h2>Site</h2>
+      <form id="site-form" class="fields">
+        <label>Name <span class="buttons"><input name="name" required maxlength="60"><button class="action main">Save name</button></span></label>
+        <label>Logo <span class="buttons"><input name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"><button type="button" id="remove-logo" class="action danger">Remove logo</button></span></label>
+      </form></section>
+    <section class="panel pad"><div class="heading"><h2>Devices</h2><button id="add-device" class="action main">Add device</button></div><div id="devices" class="tablewrap"></div></section>
+    <section class="panel pad"><div class="heading"><h2>Websites</h2><button id="add-website" class="action main">Add website</button></div>
+      <p class="muted">Checked from here, shown on the Websites page.</p><div id="websites" class="tablewrap"></div></section>
+    <section class="panel pad"><div class="heading"><h2>Credentials</h2><button id="add-credential" class="action main">Add credential</button></div><div id="credentials" class="tablewrap"></div></section>
+  </div>
+</main>
+
+<dialog id="device-dialog" class="form" aria-labelledby="device-title">
+  <div class="bar"><h2 id="device-title"></h2><button class="close" aria-label="Close">✕</button></div>
+  <form id="device-form" class="body">
+    <div class="fields">
+      <label>Name <input name="name" required maxlength="60"></label>
+      <label>Type <select name="type"><option value="firewall">Firewall</option><option value="printer">Printer</option><option value="camera">Camera</option><option value="server">Server</option><option value="accesspoint">Access point</option><option value="switch">Network switch</option><option value="nas">Storage (NAS)</option><option value="battery">Home battery</option><option value="tv">TV</option><option value="alarm">Alarm hub</option><option value="car">Car</option><option value="other">Other</option></select></label>
+      <label>Address <input name="host" required placeholder="192.168.10.20"></label>
+      <label>Check every (seconds) <input name="poll_interval" type="number" min="5" placeholder="default"></label>
+      <label>Vendor icon <select name="vendor"><option value="auto">Automatic</option><option value="none">None</option><option value="apple">Apple</option><option value="canon">Canon</option><option value="fiat">Fiat</option><option value="fortinet">Fortinet</option><option value="foscam">Foscam</option><option value="imou">Imou</option><option value="lg">LG</option><option value="netgear">Netgear</option><option value="sigenergy">Sigenergy</option><option value="synology">Synology</option><option value="xsense">X-Sense</option></select></label>
+    </div>
+    <h3>Checks</h3>
+    <label class="check"><input type="checkbox" name="ping" checked> Ping</label>
+    <label class="check"><input type="checkbox" name="snmp"> SNMP</label>
+    <div id="snmp-fields" class="fields">
+      <label>Credential <select name="credential"></select></label>
+      <label>Port <input name="port" type="number" min="1" max="65535" placeholder="161"></label>
+      <label>Only these interfaces <input name="interfaces" placeholder="all, or: wan1, lan"></label>
+      <label>Interface to graph <input name="traffic_interface" placeholder="busiest"></label>
+    </div>
+    <label class="check" id="airport-check"><input type="checkbox" name="airport"> Apple AirPort</label>
+    <div id="airport-fields" class="fields"><label>Name in AirPort Utility <input name="airport_name" placeholder="same as above"></label></div>
+    <label class="check" id="netgear-check"><input type="checkbox" name="netgear"> Netgear discovery (model, name and firmware)</label>
+    <div id="netgear-fields" class="fields"><label>Web page password (for ports and traffic) <select name="netgear_credential"></select></label></div>
+    <label class="check" id="wifi-check"><input type="checkbox" name="wifi"> On the Wi-Fi (where a car is parked)</label>
+    <div id="wifi-fields" class="fields">
+      <label>Its Wi-Fi address (MAC) <input name="wifi_mac" placeholder="00:00:5e:00:53:01" pattern="\s*([0-9A-Fa-f]{2}[:\-]?){5}[0-9A-Fa-f]{2}\s*"></label>
+      <label>When it's on this access point <select name="wifi_ap"></select></label>
+      <label>…it is <input name="wifi_there" placeholder="On the drive" maxlength="40"></label>
+      <label>On any other, it is <input name="wifi_elsewhere" placeholder="On the road" maxlength="40"></label>
+    </div>
+    <label class="check" id="sigenergy-check"><input type="checkbox" name="sigenergy"> Sigenergy (Modbus TCP, read only)</label>
+    <h3>Dashboard card</h3>
+    <p id="card-hint" class="muted"></p>
+    <div id="card-rows" class="meters"></div>
+    <div class="buttons"><button type="button" id="add-card" class="action">Add to card</button></div>
+    <h3>Logs</h3>
+    <div id="log-rows" class="meters"></div>
+    <div class="buttons"><button type="button" id="add-log" class="action">Add log</button></div>
+    <p id="device-message" class="message" role="alert"></p>
+    <div class="buttons"><button type="submit" class="action main">Save</button><button type="button" id="test" class="action">Test now</button></div>
+  </form>
+</dialog>
+
+<dialog id="website-dialog" class="form" aria-labelledby="website-title">
+  <div class="bar"><h2 id="website-title"></h2><button class="close" aria-label="Close">✕</button></div>
+  <form id="website-form" class="body">
+    <div class="fields">
+      <label>Name <input name="name" required maxlength="60"></label>
+      <label>Address <input name="url" required placeholder="https://example.com/" maxlength="500"></label>
+      <label>Must answer with <input name="expect" type="number" min="100" max="599" placeholder="any success or redirect"></label>
+      <label>Check every (seconds) <input name="poll_interval" type="number" min="5" placeholder="60"></label>
+    </div>
+    <p class="muted">Up means the address answers with success (2xx) or a redirect (3xx), such as a sign-in page. To require the page itself, enter 200 above.</p>
+    <p id="website-message" class="message" role="alert"></p>
+    <div class="buttons"><button type="submit" class="action main">Save</button><button type="button" id="test-website" class="action">Test now</button></div>
+  </form>
+</dialog>
+
+<dialog id="credential-dialog" class="form" aria-labelledby="credential-title">
+  <div class="bar"><h2 id="credential-title"></h2><button class="close" aria-label="Close">✕</button></div>
+  <form id="credential-form" class="body" autocomplete="off">
+    <div class="fields">
+      <label>Name <input name="name" required maxlength="60"></label>
+      <label>Type <select name="version"><option value="3">SNMP v3</option><option value="2c">SNMP v2c</option><option value="1">SNMP v1</option><option value="web">Web page password</option></select></label>
+    </div>
+    <div id="v3" class="fields">
+      <label>Username <input name="username"></label>
+      <label>Authentication <select name="auth_protocol"><option value="sha">SHA-1</option><option value="sha224">SHA-224</option><option value="sha256">SHA-256</option><option value="sha384">SHA-384</option><option value="sha512">SHA-512</option><option value="md5">MD5</option><option value="none">None</option></select></label>
+      <label>Authentication password <input name="auth_key" type="password" autocomplete="new-password"></label>
+      <label>Encryption <select name="priv_protocol"><option value="aes">AES-128</option><option value="aes192">AES-192</option><option value="aes256">AES-256</option><option value="aes192c">AES-192 (Cisco)</option><option value="aes256c">AES-256 (Cisco)</option><option value="des">DES</option><option value="3des">3DES</option><option value="none">None</option></select></label>
+      <label>Encryption password <input name="priv_key" type="password" autocomplete="new-password"></label>
+    </div>
+    <div id="v2" class="fields"><label>Community string <input name="community" type="password" autocomplete="new-password"></label></div>
+    <div id="web" class="fields"><label>Password <input name="password" type="password" autocomplete="new-password"></label></div>
+    <p class="muted">Passwords are saved in .env and can't be viewed here, only replaced.</p>
+    <p id="credential-message" class="message" role="alert"></p>
+    <div class="buttons"><button type="submit" class="action main">Save</button></div>
+  </form>
+</dialog>
+
+<div id="tooltip" hidden></div>
+<script src="/static/common.js"></script>
+<script src="/static/admin.js"></script>
+</body>
+</html>

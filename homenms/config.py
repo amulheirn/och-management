@@ -1,0 +1,270 @@
+"""Load and validate config.yaml, expanding ${VAR} from the environment / .env."""
+import os
+import re
+import urllib.parse
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Mapping
+
+import yaml
+
+DEVICE_TYPES = ("firewall", "printer", "camera", "server", "accesspoint", "switch", "nas", "battery", "tv", "alarm", "car", "other")
+VENDORS = ("apple", "canon", "fortinet", "foscam", "imou", "lg", "netgear", "sigenergy", "synology", "xsense", "fiat")  # the ones with an icon
+CARD_STYLES = ("graph", "bar", "number")
+# Also keeps a host from being read as a command-line option by ping or ssh.
+HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:_-]*$")
+MAC = re.compile(r"^[0-9A-Fa-f]{2}([:-]?)[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}$")
+DEFAULT_THRESHOLDS = {"cpu": 90, "memory": 90, "storage": 90, "supply": 15}
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass
+class Device:
+    name: str
+    host: str
+    type: str = "other"
+    poll_interval: int = 60
+    checks: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    thresholds: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_THRESHOLDS))
+    vendor: str = "auto"     # auto | none | one of VENDORS
+    card: List[Dict[str, str]] = field(default_factory=list)  # what the dashboard card shows; empty for the usual
+    sleeps: bool = False     # often switched off (a photo printer): not answering means off, not a fault
+
+
+@dataclass
+class LogSource:
+    id: str
+    device: str
+    label: str
+    type: str                # syslog | ssh
+    host: str
+    options: Dict[str, Any]
+    traffic: bool = False    # shown on the Traffic page and counted in top talkers
+    port: int = 0            # syslog only
+
+
+@dataclass
+class Config:
+    devices: List[Device]
+    credentials: Dict[str, Dict[str, Any]]
+    database: Path
+    host: str = "127.0.0.1"
+    port: int = 8080
+    retention_days: int = 30
+    logs: List[LogSource] = field(default_factory=list)
+    syslog_host: str = "0.0.0.0"
+    syslog_port: int = 5514
+    log_retention_days: int = 7
+    log_max_lines: int = 200000
+    require_login: bool = False
+    site_name: str = "Home network"
+    vpn: List[str] = field(default_factory=list)  # owners or addresses to mark as VPN, besides the well-known ones
+
+
+def read_env_file(path: Path) -> Dict[str, str]:
+    """Minimal .env reader."""
+    values: Dict[str, str] = {}
+    if not path.exists():
+        return values
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key] = value
+    return values
+
+
+def _expand(node: Any, env: Mapping[str, str]) -> Any:
+    # Expanding after YAML parsing means passwords can contain any character.
+    if isinstance(node, dict):
+        return {k: _expand(v, env) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_expand(v, env) for v in node]
+    if isinstance(node, str):
+        def sub(match):
+            if match.group(1) not in env:
+                raise ConfigError(f"${{{match.group(1)}}} is used in the config but not set in .env")
+            return env[match.group(1)]
+        return re.sub(r"\$\{(\w+)\}", sub, node)
+    return node
+
+
+def _interval(value: Any, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 5:
+        raise ConfigError(f"{where}: poll_interval must be a whole number of seconds, 5 or more")
+    return value
+
+
+def _vpn(value: Any) -> List[Any]:
+    if not isinstance(value or [], list):
+        raise ConfigError("vpn must be a list of company names or addresses")
+    return value or []
+
+
+def _port(value: Any, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+        raise ConfigError(f"{where}: port must be a number from 1 to 65535")
+    return value
+
+
+def _check_credential(name: str, cred: Any) -> None:
+    if not isinstance(cred, dict):
+        raise ConfigError(f"credential '{name}' must be a mapping")
+    version = str(cred.get("version", ""))
+    if version in ("1", "2c"):
+        if not cred.get("community"):
+            raise ConfigError(f"credential '{name}': community is required for SNMP v{version}")
+    elif version == "3":
+        if not cred.get("username"):
+            raise ConfigError(f"credential '{name}': username is required for SNMP v3")
+        if cred.get("priv_key") and not cred.get("auth_key"):
+            raise ConfigError(f"credential '{name}': priv_key needs an auth_key as well")
+        for key in ("auth_key", "priv_key"):
+            if cred.get(key) is not None and len(str(cred[key])) < 8:
+                raise ConfigError(f"credential '{name}': {key} must be at least 8 characters")
+    elif version == "web":  # the password for a device's own web pages
+        if not cred.get("password"):
+            raise ConfigError(f"credential '{name}': password is required")
+    else:
+        raise ConfigError(f"credential '{name}': version must be 1, 2c, 3 or web")
+
+
+def _log_sources(device: Device, entries: Any, syslog_port: int) -> List[LogSource]:
+    sources = []
+    for options in entries or []:
+        kind = options.get("type") if isinstance(options, dict) else None
+        if kind not in ("syslog", "ssh"):
+            raise ConfigError(f"{device.name}: each log needs type: syslog or type: ssh")
+        if kind == "ssh" and sum(bool(options.get(k)) for k in ("file", "journal", "command")) != 1:
+            raise ConfigError(f"{device.name}: an ssh log needs exactly one of file, journal or command")
+        key = str(options.get("label") or options.get("file") or ("journal" if options.get("journal") else kind))
+        traffic = options.get("page") == "traffic"
+        label = "Traffic" if traffic and not options.get("label") else key
+        port = _port(options.get("port", syslog_port), device.name) if kind == "syslog" else 0
+        source = LogSource(f"{device.name}/{key}", device.name, label, kind, device.host, options, traffic, port)
+        if any(s.id == source.id for s in sources):
+            raise ConfigError(f"{device.name}: each log needs a different label")
+        if any(s.type == kind == "syslog" and s.port == port for s in sources):
+            raise ConfigError(f"{device.name}: each syslog log needs its own port")
+        sources.append(source)
+    return sources
+
+
+def website_host(url: str) -> str:
+    """The host name in a web address, or ConfigError if it isn't one."""
+    parts = urllib.parse.urlsplit(url)
+    try:
+        parts.port  # noqa: B018 - raises if the port isn't a number
+    except ValueError:
+        raise ConfigError(f"'{url}' has a port that isn't a number")
+    if parts.scheme not in ("http", "https") or not parts.hostname or not HOST.match(parts.hostname):
+        raise ConfigError(f"'{url}' is not a web address: it should start with https://")
+    return parts.hostname
+
+
+def _websites(entries: Any, devices: List[Device], default_interval: int) -> List[Device]:
+    """Web pages to check, listed under websites: in the config. They are devices of type website."""
+    if not isinstance(entries or [], list):
+        raise ConfigError("websites must be a list, each with a name and a url")
+    result: List[Device] = []
+    for entry in entries or []:
+        name, url = (entry or {}).get("name"), str((entry or {}).get("url") or "")
+        if not name or not url:
+            raise ConfigError("each website needs a name and a url")
+        if any(d.name == str(name) for d in devices + result):
+            raise ConfigError(f"the name '{name}' is used twice (device and website names must differ)")
+        expect = entry.get("expect")
+        if expect is not None and (isinstance(expect, bool) or not isinstance(expect, int) or not 100 <= expect <= 599):
+            raise ConfigError(f"{name}: expect must be an HTTP status code such as 200")
+        result.append(Device(name=str(name), host=website_host(url), type="website", vendor="none",
+                             poll_interval=_interval(entry.get("poll_interval", max(default_interval, 60)), str(name)),
+                             checks={"http": {"url": url, **({"expect": expect} if expect else {})}}))
+    return result
+
+
+def load_config(path: Path) -> Config:
+    if not path.exists():
+        raise ConfigError(f"{path} not found - copy config.example.yaml to get started")
+    base = path.resolve().parent
+    # Real environment variables take precedence over .env.
+    return parse_config(path.read_text(), {**read_env_file(base / ".env"), **os.environ}, base)
+
+
+def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
+    try:
+        raw = _expand(yaml.safe_load(content) or {}, env)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"the config is not valid YAML: {exc}")
+    if not isinstance(raw, dict):
+        raise ConfigError("the config must contain a mapping at the top level")
+
+    credentials = raw.get("credentials") or {}
+    for name, cred in credentials.items():
+        _check_credential(name, cred)
+
+    default_interval = _interval(raw.get("poll_interval", 60), "top level")
+    server = raw.get("server") or {}
+    syslog = raw.get("syslog") or {}
+    syslog_port = _port(syslog.get("port", 5514), "syslog")
+    devices: List[Device] = []
+    logs: List[LogSource] = []
+    for entry in raw.get("devices") or []:
+        name, host = entry.get("name"), entry.get("host")
+        if not name or not host:
+            raise ConfigError("every device needs a name and a host")
+        if not HOST.match(str(host)):
+            raise ConfigError(f"{name}: '{host}' is not a valid host name or address")
+        if any(d.name == name for d in devices):
+            raise ConfigError(f"device name '{name}' is used twice")
+        kind = entry.get("type", "other")
+        if kind not in DEVICE_TYPES:
+            raise ConfigError(f"{name}: type must be one of {', '.join(DEVICE_TYPES)}")
+        vendor = entry.get("vendor", "auto")
+        if vendor not in ("auto", "none", *VENDORS):
+            raise ConfigError(f"{name}: vendor must be auto, none, {', '.join(VENDORS)}")
+        card = entry.get("card") or []
+        if not isinstance(card, list) or len(card) > 12 or not all(
+                isinstance(i, dict) and len(i) == 1 and set(i) <= set(CARD_STYLES)
+                and isinstance(next(iter(i.values())), str) for i in card):
+            raise ConfigError(f"{name}: card must be a list of up to 12 lines like 'graph: cpu' ({', '.join(CARD_STYLES)})")
+        checks = {k: (v or {}) for k, v in (entry.get("checks") or {"ping": {}}).items()}
+        if "snmp" in checks and checks["snmp"].get("credential") not in credentials:
+            raise ConfigError(f"{name}: snmp check needs a credential defined under 'credentials'")
+        for check, options in checks.items():
+            used = options.get("credential")
+            if used and used not in credentials:
+                raise ConfigError(f"{name}: there is no credential called '{used}'")
+            if used and (str(credentials[used]["version"]) == "web") != (check == "netgear"):
+                raise ConfigError(f"{name}: '{used}' is the wrong kind of credential for the {check} check")
+        devices.append(Device(
+            name=str(name), host=str(host), type=kind, checks=checks,
+            poll_interval=_interval(entry.get("poll_interval", default_interval), name),
+            thresholds={**DEFAULT_THRESHOLDS, **(entry.get("thresholds") or {})},
+            vendor=vendor, card=card, sleeps=bool(entry.get("sleeps", False)),
+        ))
+        if "wifi" in checks and not MAC.match(str((checks["wifi"] or {}).get("mac", ""))):
+            raise ConfigError(f"{name}: the wifi check needs the device's mac address, like 00:00:5e:00:53:01")
+        logs += _log_sources(devices[-1], entry.get("logs"), syslog_port)
+    devices += _websites(raw.get("websites"), devices, default_interval)
+    return Config(
+        devices=devices,
+        credentials=credentials,
+        database=base / raw.get("database", "homenms.db"),
+        host=server.get("host", "127.0.0.1"),
+        port=int(server.get("port", 8080)),
+        retention_days=int(raw.get("retention_days", 30)),
+        logs=logs,
+        syslog_host=syslog.get("host", "0.0.0.0"),
+        syslog_port=syslog_port,
+        vpn=[str(v).strip() for v in _vpn(raw.get("vpn")) if str(v).strip()],
+        site_name=str((raw.get("site") or {}).get("name") or "Home network"),
+        require_login=bool(server.get("require_login", False)),
+        log_retention_days=int(raw.get("log_retention_days", 7)),
+        log_max_lines=int(raw.get("log_max_lines", 200000)),
+    )

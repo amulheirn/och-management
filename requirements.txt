@@ -1,0 +1,7 @@
+pysnmp>=7.1.21,<8
+cryptography>=42
+PyYAML>=6
+fastapi>=0.115
+uvicorn>=0.30
+zeroconf>=0.130
+ruamel.yaml>=0.18
