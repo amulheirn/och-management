@@ -4,7 +4,7 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 
@@ -62,6 +62,7 @@ class Config:
     log_max_lines: int = 200000
     require_login: bool = False
     site_name: str = "Home network"
+    site_location: Optional[Tuple[float, float]] = None  # latitude, longitude: for dark pages after sunset
     vpn: List[str] = field(default_factory=list)  # owners or addresses to mark as VPN, besides the well-known ones
 
 
@@ -167,6 +168,20 @@ def website_host(url: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.hostname or not HOST.match(parts.hostname):
         raise ConfigError(f"'{url}' is not a web address: it should start with https://")
     return parts.hostname
+
+
+def _location(site: Any) -> Optional[Tuple[float, float]]:
+    """The site's latitude and longitude, if both are given."""
+    latitude, longitude = site.get("latitude"), site.get("longitude")
+    if latitude is None and longitude is None:
+        return None
+    try:
+        latitude, longitude = float(latitude), float(longitude)
+    except (TypeError, ValueError):
+        raise ConfigError("site: give both latitude and longitude, as numbers such as 51.5 and -0.12") from None
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise ConfigError("site: latitude must be between -90 and 90, and longitude between -180 and 180")
+    return latitude, longitude
 
 
 def _link(value: Any, name: Any) -> Optional[str]:
@@ -276,6 +291,7 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
         syslog_port=syslog_port,
         vpn=[str(v).strip() for v in _vpn(raw.get("vpn")) if str(v).strip()],
         site_name=str((raw.get("site") or {}).get("name") or "Home network"),
+        site_location=_location(raw.get("site") or {}),
         require_login=bool(server.get("require_login", False)),
         log_retention_days=int(raw.get("log_retention_days", 7)),
         log_max_lines=int(raw.get("log_max_lines", 200000)),

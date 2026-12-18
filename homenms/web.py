@@ -21,6 +21,7 @@ from .db import Store
 from .energy import day_energy
 from .hosts import Hosts, arp_table
 from .presence import WIFI
+from .sun import daylight
 from .logs import LogManager, LogStore, parse_levels
 from .names import Addresses
 from .poller import DevicePoller, Poller
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
 PAGES = {"/": "index.html", "/websites": "websites.html", "/traffic": "traffic.html", "/admin": "admin.html", "/login": "login.html"}
-PUBLIC = ("/login", "/logo", "/static/", "/api/session")  # reachable even when require_login is on
+PUBLIC = ("/login", "/logo", "/static/", "/api/session", "/api/sun")  # reachable even when require_login is on
 TIMELINE_HOURS, TIMELINE_BUCKET = 24, 1800
 COOKIE = "homenms_session"
 HEADERS = {
@@ -199,6 +200,15 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
         if request.headers.get("x-homenms") != "1":
             raise HTTPException(403, "missing X-HomeNMS header")
 
+    @app.get("/api/sun")
+    async def sun():
+        """Whether it's dark at the site, and when that next changes: for the pages' Auto theme. Not the place itself."""
+        where = running().config.site_location
+        if not where:
+            return {"located": False}
+        up, change = daylight(*where)
+        return {"located": True, "dark": not up, "next": change}
+
     @app.get("/api/session")
     async def session(request: Request):
         return {"user": user(request), "configured": auth.account() is not None,
@@ -360,7 +370,8 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
     def listing() -> Dict[str, Any]:
         editor = ConfigEditor(config_path)
         return {"devices": editor.devices(), "websites": editor.websites(), "credentials": editor.credentials(),
-                "syslog_port": running().config.syslog_port, "site": {"name": running().config.site_name, "logo": logo_path.exists()}}
+                "syslog_port": running().config.syslog_port, "site": {"name": running().config.site_name, "logo": logo_path.exists(),
+                **dict(zip(("latitude", "longitude"), running().config.site_location or (None, None)))}}
 
     async def edit(change) -> Dict[str, Any]:
         async with running().lock:
@@ -376,6 +387,10 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
     @api.put("/site")
     async def change_site(name: str = Body(embed=True)):
         return await edit(lambda e: e.set_site(name))
+
+    @api.put("/site/location")
+    async def change_location(latitude: Any = Body(None), longitude: Any = Body(None)):
+        return await edit(lambda e: e.set_location(latitude, longitude))
 
     @api.put("/logo")
     async def change_logo(request: Request):

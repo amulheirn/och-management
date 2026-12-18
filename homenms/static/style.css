@@ -8,8 +8,8 @@
   --ink-k: #222; --ink-c: #0a96d2; --ink-m: #d4148c; --ink-y: #c99a00;
   --if0: #257de0; --if1: #f47230; --if2: #00b894; --if3: #f2a600; --if4: #ee7fac; --if5: #008a17; --if6: #6a4ce2; --if7: #ec4647;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Dark: chosen by theme.js (Auto, Dark, or the device's own setting) */
+:root[data-theme="dark"] {
     color-scheme: dark;
     --page: #101010; --surface: #191919; --inset: #131313; --line: #303030; --grid: #292929;
     --text: #efefef; --muted: #9c9c9c;
@@ -17,7 +17,6 @@
     --mark: #6b5200;
     --ink-k: #8a8a8a; --ink-c: #22b5ef; --ink-m: #ee4fae; --ink-y: #e0b400;
     --if0: #338ced; --if1: #e76624; --if2: #00a888; --if3: #d28e05; --if4: #e24d8b; --if5: #0aac23; --if6: #9887ef; --if7: #eb6263;
-  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -196,7 +195,7 @@ form input:not([type=checkbox]), form select { padding: 7px 10px; border: 1px so
 .message { margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--inset); border-left: 3px solid var(--critical); overflow-wrap: anywhere; white-space: pre-wrap; }
 .message.ok { border-color: var(--good); } .message.warn { border-color: var(--warning); } .message:empty { display: none; }
 dialog.form { width: min(680px, calc(100vw - 24px)); border-radius: 12px; max-height: calc(100dvh - 40px); }
-.tablewrap { overflow-x: auto; } #hidden { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.tablewrap { overflow-x: auto; } #hidden, #theme { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; }
 main > .message { margin-top: 16px; }
 
 /* Traffic between interfaces */
@@ -276,7 +275,7 @@ label .buttons { flex-wrap: nowrap; } label .buttons input { min-width: 0; flex:
 .sites .problem { color: var(--critical); }
 .parked .stats b { font-size: 22px; }
 @media (max-width: 480px) { nav { flex-wrap: wrap; } nav a, nav button { padding: 5px 8px; white-space: nowrap; } }
-@media (prefers-color-scheme: dark) { .car-pic.away { opacity: .6; } }
+[data-theme="dark"] .car-pic.away { opacity: .6; }
 
 /* A device's own web page: a small icon by its name */
 .devlink { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px;

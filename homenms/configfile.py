@@ -195,6 +195,25 @@ class ConfigEditor:
         else:
             self.doc["site"]["name"] = name
 
+    def set_location(self, latitude: Any, longitude: Any) -> None:
+        """The site's place, for the Auto theme; both blank to forget it."""
+        blank = [v in (None, "") for v in (latitude, longitude)]
+        if all(blank):
+            for key in ("latitude", "longitude"):
+                (self.doc.get("site") or {}).pop(key, None)
+            return
+        if any(blank):
+            raise ConfigError("give both the latitude and the longitude, or neither")
+        try:
+            latitude, longitude = round(float(latitude), 4), round(float(longitude), 4)
+        except (TypeError, ValueError):
+            raise ConfigError("the latitude and longitude must be numbers, such as 51.5 and -0.12") from None
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise ConfigError("the latitude must be between -90 and 90, and the longitude between -180 and 180")
+        if not self.doc.get("site"):
+            self.set_site("Home network")
+        self.doc["site"]["latitude"], self.doc["site"]["longitude"] = latitude, longitude
+
     # --- devices ---
 
     def devices(self) -> List[Dict[str, Any]]:

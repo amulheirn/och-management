@@ -16,6 +16,7 @@ function render(data) {
   $("site").textContent = $("site-form").elements.name.value = data.site.name;
   document.title = `Admin – ${data.site.name}`;
   $("remove-logo").hidden = !data.site.logo;
+  for (const field of ["latitude", "longitude"]) $("location-form").elements[field].value = data.site[field] ?? "";
   const checks = d => [d.ping && "ping", d.snmp && `SNMP (${d.snmp.credential})`, d.airport != null && "AirPort", d.sigenergy && "Sigenergy", d.netgear && "Netgear", d.webos && "LG TV", d.cloud && "Cloud link", d.wifi && "Wi-Fi presence",
     d.logs.length && `${d.logs.length} log${d.logs.length > 1 ? "s" : ""}`].filter(Boolean).join(", ");
   const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map(h => el("th", {}, h))), ...rows.map(cells => el("tr", {}, ...cells.map(c => el("td", {}, c)))));
@@ -248,6 +249,16 @@ const site = $("site-form");
 site.addEventListener("submit", async event => {
   event.preventDefault();
   try { render(await call("PUT", "/api/admin/site", { name: site.elements.name.value })); say("message", "Saved the site name.", "ok"); } catch (error) { say("message", error.message); }
+});
+const place = $("location-form");
+place.addEventListener("submit", async event => {
+  event.preventDefault();
+  const [latitude, longitude] = ["latitude", "longitude"].map(f => place.elements[f].value.trim() || null);
+  try {
+    render(await call("PUT", "/api/admin/site/location", { latitude, longitude }));
+    say("message", latitude ? "Saved the place. Pages set to Auto now turn dark at sunset there." : "Forgot the place. Auto now follows each device's own setting.", "ok");
+    window.dispatchEvent(new Event("homenms-sun"));
+  } catch (error) { say("message", error.message); }
 });
 async function setLogo(method, file) {
   try {

@@ -67,6 +67,14 @@ its own settings page, such as `https://192.168.10.40:5001` for a Synology. Its 
 small link icon by its name, and its details an Open web page button; both open the page in a new
 tab. Only `http://` and `https://` addresses are accepted, and `https://` is added if you leave it off.
 
+**Light and dark.** The menu at the left of each page's links picks the colours, separately for each
+browser: **Auto** is dark from sunset to sunrise at the site, **Light** and **Dark** stay as they are,
+and **Same as device** follows the computer's or phone's own setting. Auto needs the site's place:
+set its latitude and longitude under Site on the Admin page. Until then, Auto follows the device. Sunset
+is worked out by the app itself, without asking any online service; the menu shows when Auto next
+switches. Pages that are open switch by themselves. `/api/sun` tells any page, signed in or not,
+whether it's dark and when that changes, but not where the site is.
+
 The Admin page edits `config.yaml`, keeping your comments, and leaves the previous version in
 `config.yaml.bak`. Passwords go to `.env` and are never shown again.
 

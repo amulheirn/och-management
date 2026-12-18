@@ -6,6 +6,7 @@
 <title>Admin – <!--site--></title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%230aac23'/></svg>">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
 </head>
 <body>
 <header>
@@ -20,7 +21,13 @@
       <form id="site-form" class="fields">
         <label>Name <span class="buttons"><input name="name" required maxlength="60"><button class="action main">Save name</button></span></label>
         <label>Logo <span class="buttons"><input name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"><button type="button" id="remove-logo" class="action danger">Remove logo</button></span></label>
-      </form></section>
+      </form>
+      <form id="location-form" class="fields">
+        <label>Latitude <input name="latitude" inputmode="decimal" placeholder="51.50" autocomplete="off"></label>
+        <label>Longitude <span class="buttons"><input name="longitude" inputmode="decimal" placeholder="-0.12" autocomplete="off"><button class="action main">Save place</button></span></label>
+      </form>
+      <p class="muted">The place is for the Auto theme, which makes the pages dark from sunset to sunrise there. Sunset is worked out
+        here, not looked up online. Two decimal places are plenty; a map app shows them when you press on your house. Leave both blank to forget it.</p></section>
     <section class="panel pad"><div class="heading"><h2>Devices</h2><button id="add-device" class="action main">Add device</button></div><div id="devices" class="tablewrap"></div></section>
     <section class="panel pad"><div class="heading"><h2>Websites</h2><button id="add-website" class="action main">Add website</button></div>
       <p class="muted">Checked from here, shown on the Websites page.</p><div id="websites" class="tablewrap"></div></section>

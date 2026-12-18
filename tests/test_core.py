@@ -708,3 +708,40 @@ def test_device_web_page_link(tmp_path):
     assert editor.devices()[0]["link"] == "https://192.0.2.2:8443"
     editor.set_device({"original": "R", "name": "R", "type": "other", "host": "192.0.2.2", "ping": True, "link": ""}, create=False)
     assert editor.save().devices[0].link is None and "link" not in path.read_text()
+
+
+def test_sunset_for_the_auto_theme():
+    import datetime as dt
+    from homenms.sun import daylight
+
+    def utc(text):
+        return dt.datetime.fromisoformat(text).replace(tzinfo=dt.timezone.utc).timestamp()
+    london = (51.5074, -0.1278)
+    for start, up, expected in [("2024-12-21T12:00", True, "2024-12-21T15:53"),   # published: 15:53
+                                ("2024-12-21T00:00", False, "2024-12-21T08:04"),  # 08:04
+                                ("2024-06-21T12:00", True, "2024-06-21T20:21")]:  # 21:21 BST
+        now_up, change = daylight(*london, utc(start))
+        assert now_up == up and abs(change - utc(expected)) < 120
+    assert daylight(-33.8688, 151.2093, utc("2024-12-21T00:00"))[1] - utc("2024-12-21T09:05") < 120  # Sydney, 20:05 AEDT
+    assert daylight(69.65, 18.96, utc("2024-12-21T12:00")) == (False, None)  # Tromsø: polar night
+
+
+def test_site_place_and_sun_api(tmp_path):
+    from homenms.configfile import ConfigEditor
+    path = write(tmp_path, "server: {require_login: true}\ndevices: []\n")
+    editor = ConfigEditor(path)
+    editor.set_location("51.50012345", "-0.12")
+    config = editor.save()
+    assert config.site_location == (51.5001, -0.12)
+    for bad in (("51.5", ""), ("north", "0"), ("95", "0")):
+        with pytest.raises(ConfigError):
+            ConfigEditor(path).set_location(*bad)
+    with pytest.raises(ConfigError, match="latitude"):
+        load_config(write(tmp_path, "site: {name: X, latitude: 51.5}\ndevices: []\n"))
+    with TestClient(create_app(config, path)) as client:
+        sun = client.get("/api/sun").json()  # public, like the login page, even though login is required
+        assert sun["located"] is True and isinstance(sun["dark"], bool) and sun["next"] > time.time()
+        assert "51.5" not in client.get("/api/sun").text  # says whether it's dark, not where
+    editor = ConfigEditor(path)
+    editor.set_location(None, "")
+    assert editor.save().site_location is None and "latitude" not in path.read_text()

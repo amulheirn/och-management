@@ -1,4 +1,8 @@
 # Copy to config.yaml and edit. ${NAME} is read from the environment or .env.
+# site:
+#   name: Home network
+#   latitude: 51.50        # where you are: the Auto theme turns the pages dark from sunset to sunrise here
+#   longitude: -0.12
 server:
   host: 127.0.0.1      # 0.0.0.0 exposes it to your LAN
   require_login: false # true: the dashboard needs the admin login too, not just the admin page
