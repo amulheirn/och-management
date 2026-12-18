@@ -2,7 +2,7 @@
 
 # Home NMS
 
-Polls devices on your home network, tails their logs, and shows it all on one dashboard.
+Polls devices on your home network, tails their logs, and shows it all on one dashboard.  Covers printers, switches, wifi APs, WebOS TVs, X-Sense security systems.
 
 ## Setup
 
