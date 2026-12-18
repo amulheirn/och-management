@@ -282,3 +282,141 @@ label .buttons { flex-wrap: nowrap; } label .buttons input { min-width: 0; flex:
   margin-left: 4px; border-radius: 5px; color: var(--muted); vertical-align: -4px; }
 a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(--line); }
 .devlink svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Network map */
+.netmap { position: relative; }
+.maptools { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.maptools .spacer { flex: 1; } .maptools .check { margin: 0; }
+#map { display: block; width: 100%; height: max(480px, calc(100dvh - 210px)); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+#map .node { cursor: grab; outline: none; }
+#map .disc { fill: var(--surface); stroke: var(--line); stroke-width: 3; }
+#map .node.client .disc { fill: var(--inset); stroke: var(--muted); stroke-width: 1.2; }
+#map .node.port .disc, #map .node.network .disc { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
+#map .node.somewhere .disc { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 1 3; }
+#map .node.internet .disc { stroke: var(--in); }
+#map .node.unplaced .disc { stroke-dasharray: 4 3; }
+#map .node.chosen .disc, #map .node:focus-visible .disc { stroke-width: 5; }
+#map .node.chosen .label, #map .node:focus-visible .label { text-decoration: underline; }
+#map .glyph { fill: var(--in); }
+#map .glyph-text { font: 700 9px system-ui, sans-serif; fill: var(--muted); }
+#map .label { font: 600 12px system-ui, sans-serif; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+#map .label.small { font-size: 10px; font-weight: 400; fill: var(--muted); }
+#map .node.port .label, #map .node.network .label, #map .node.somewhere .label { font-weight: 400; fill: var(--muted); }
+#map .badge circle { fill: var(--none); stroke: var(--surface); stroke-width: 1.5; }
+#map .badge text { font: 700 8.5px system-ui, sans-serif; fill: #fff; }
+#map .badge.up circle { fill: var(--good); } #map .badge.warning circle { fill: var(--warning); } #map .badge.warning text { fill: #191919; }
+#map .badge.down circle { fill: var(--critical); }
+#map .link { stroke: var(--muted); opacity: .55; stroke-linecap: round; }
+#map .link.wifi { stroke-dasharray: 4 4; } #map .link.away { opacity: .25; }
+#map .link.somewhere { stroke-dasharray: 1 5; }
+#map .link.busy { stroke: var(--warning); opacity: .9; }
+#map .link.chosen { stroke: var(--text); opacity: .9; }
+#map .hit { stroke: transparent; stroke-width: 16; cursor: pointer; }
+#map .rate { font: 10.5px system-ui, sans-serif; font-variant-numeric: tabular-nums; fill: var(--muted); paint-order: stroke; stroke: var(--surface);
+  stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+#map-panel { position: absolute; right: 12px; top: 58px; width: min(380px, calc(100% - 24px)); max-height: calc(100% - 70px); overflow: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; box-shadow: 0 8px 24px #0003; }
+#map-panel h2 { font-size: 16px; margin: 0 30px 8px 0; overflow-wrap: anywhere; } #map-panel h3 { font-size: 13px; margin: 14px 0 4px; }
+#map-panel .close { position: absolute; right: 8px; top: 8px; }
+#map-panel .action { display: inline-block; margin-top: 8px; }
+.linkrow { display: flex; justify-content: space-between; gap: 12px; width: 100%; background: none; border: 0; border-top: 1px solid var(--line);
+  padding: 7px 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.linkrow:hover > :first-child { text-decoration: underline; }
+.legend .key.line { background: var(--muted); height: 3px; } .legend .key.dotted { background: none; border-top: 2px dotted var(--muted); height: 0; }
+.maplist, .mapnote { margin-top: 16px; } .maplist summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 600px) { #map-panel { top: auto; bottom: 10px; max-height: 55%; } #map { height: max(420px, calc(100dvh - 250px)); } }
+#map-panel .facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 8px 0; } #map-panel .facts dt { color: var(--muted); } #map-panel .facts dd { margin: 0; }
+
+/* Home: the family page */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.homepage header { padding-top: 16px; }
+.home { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(320px, 1fr); gap: 20px; padding-top: 16px; padding-bottom: 20px;
+  height: calc(100dvh - 64px); min-height: 560px; }
+.home .side { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+.home .side > section { margin: 0; }
+.frame { position: relative; margin: 0; background: #111; touch-action: pan-y; min-height: 320px; user-select: none; }
+.frame img { position: absolute; display: block; }
+#backdrop { inset: -60px; width: calc(100% + 120px); height: calc(100% + 120px); object-fit: cover; filter: blur(36px) brightness(.6); }
+#photo { inset: 0; width: 100%; height: 100%; object-fit: contain; transition: opacity .4s; }
+#photo.fading { opacity: 0; }
+.frame .step { position: absolute; top: 50%; translate: 0 -50%; width: 52px; height: 52px; border: 0; border-radius: 50%; padding: 0 0 4px;
+  background: rgb(0 0 0 / .4); color: #fff; font-size: 34px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .2s; }
+#prev { left: 14px; } #next { right: 14px; }
+.frame:hover .step, .frame .step:focus-visible { opacity: 1; }
+@media (hover: none) { .frame .step { opacity: .75; } }
+.frame figcaption { position: absolute; left: 16px; bottom: 16px; max-width: calc(100% - 32px); padding: 6px 14px; border-radius: 999px;
+  background: rgb(0 0 0 / .5); color: #fff; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nophoto { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 32px; text-align: center; background: var(--surface); color: var(--muted); font-size: 16px; }
+.clock { padding: 20px 24px; }
+.clock p, .weather p { margin: 0; }
+.greeting { font-size: 18px; color: var(--muted); }
+.time { font-size: clamp(64px, 7.5vw, 120px); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.date { font-size: 22px; margin-top: 4px !important; }
+.weather { padding: 20px 24px; flex: 1; overflow: auto; }
+.weather .now { display: flex; align-items: center; gap: 16px; }
+.big-icon { font-size: 64px; line-height: 1; }
+.weather .temp { font-size: 52px; font-weight: 700; line-height: 1; }
+.weather .what { font-size: 16px; color: var(--muted); margin-top: 4px !important; }
+.weather .facts { margin-top: 14px !important; font-size: 15px; }
+.weather .tip { margin-top: 12px !important; padding: 8px 12px; border-radius: 8px; background: var(--inset); border: 1px solid var(--line); font-size: 15px; font-weight: 600; }
+.hours, .days { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 4px; text-align: center; }
+.hours { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.days { grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: 14px; }
+.hours li, .days li { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.hours .icon { font-size: 26px; } .days .icon { font-size: 30px; }
+.weather .when { color: var(--muted); font-size: 13px; }
+.weather .t { font-size: 15px; font-weight: 600; } .weather .t .muted { font-weight: 400; }
+.weather .rain { font-size: 12px; color: var(--muted); min-height: 1.4em; }
+.weather .sun { font-size: 13px; margin-top: 14px !important; }
+.weather .source { font-size: 12px; margin-top: 4px !important; }
+@media (max-width: 900px) {
+  .home { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; }
+  .frame { order: 2; aspect-ratio: 4 / 3; min-height: 0; }
+  .time { font-size: 72px; }
+}
+/* Full screen, for a tablet on the wall: no header, everything fills the screen. */
+:root:fullscreen .homepage header { display: none; }
+:root:fullscreen .home { max-width: none; height: 100dvh; padding: 16px; }
+/* A tablet on its side: the clock and weather fit without scrolling. */
+@media (min-width: 901px) and (max-height: 860px) {
+  .home, .home .side { gap: 14px; }
+  .clock { padding: 14px 20px; }
+  .greeting { font-size: 16px; }
+  .time { font-size: clamp(56px, 7vw, 96px); }
+  .date { font-size: 19px; }
+  .weather { padding: 14px 20px; }
+  .big-icon { font-size: 48px; }
+  .weather .temp { font-size: 40px; }
+  .weather .facts { margin-top: 10px !important; font-size: 14px; }
+  .weather .tip { margin-top: 8px !important; padding: 6px 10px; font-size: 14px; }
+  .hours, .days { margin-top: 10px; }
+  .days { padding-top: 10px; }
+  .hours .icon { font-size: 22px; } .days .icon { font-size: 24px; }
+  .weather .sun { margin-top: 8px !important; }
+}
+/* Home: the power gauge and today's energy */
+.home .left { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+.home .left .frame { flex: 1; }
+.power { margin: 0; padding: 16px 20px; display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.power h2 { font-size: 15px; margin-bottom: 6px; }
+.power .meter { text-align: center; }
+#gauge { display: block; width: 100%; max-width: 280px; margin: 0 auto; overflow: visible; }
+#gauge .zone { fill: none; stroke-width: 20; }
+#gauge .tick { fill: var(--muted); font-size: 11px; }
+#gauge .hand { fill: var(--text); }
+#needle { transition: transform 1.4s cubic-bezier(.34, 1.56, .64, 1); }
+#needle.idle { opacity: .25; }
+@media (prefers-reduced-motion: reduce) { #needle { transition: none; } }
+.power .words { margin: 6px 0 0; }
+.power .kw { display: block; font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.power .mood { font-size: 15px; font-weight: 600; }
+.power .from { margin: 6px 0 0; font-size: 13px; }
+.power .today { min-width: 0; }
+@media (max-width: 900px) {
+  .home .left { display: contents; }
+  .power { order: 1; grid-template-columns: minmax(0, 1fr); }
+  .home .side { order: 0; }
+}
+#map .ring { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 2 5; }
+#map { outline: none; } #map.keys:focus { outline: 2px solid var(--in); outline-offset: -2px; }

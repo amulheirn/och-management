@@ -745,3 +745,246 @@ def test_site_place_and_sun_api(tmp_path):
     editor = ConfigEditor(path)
     editor.set_location(None, "")
     assert editor.save().site_location is None and "latitude" not in path.read_text()
+
+
+def test_network_map(tmp_path):
+    import math
+    import sqlite3
+    from homenms.topology import Topology
+    now = 1_800_000_000
+    db = tmp_path / "t.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE samples (device TEXT, metric TEXT, ts INTEGER, value REAL, PRIMARY KEY (device, metric, ts))")
+    conn.execute("CREATE TABLE flows (device TEXT, ts INTEGER, kind TEXT, a TEXT, b TEXT, key TEXT, name TEXT, ab INTEGER, ba INTEGER)")
+    rows = []
+    for step in range(0, 24 * 3600, 300):
+        ts = now - 24 * 3600 + step
+        busy = 5e6 + 4e6 * math.sin(step / 3000)        # what the access point does, varying through the day
+        quiet = 1.0e5 + 5e3 * math.sin(step / 700)      # broadcasts only: the same on every port
+        for device, port, inbound, outbound in [
+                ("Switch", "Port 1", 2e6 + busy / 2, 1.5e6 + busy / 3),  # to the firewall
+                ("Firewall", "internal", 1.5e6 + busy / 3, 2e6 + busy / 2),
+                ("Switch", "Port 2", busy * 0.3, busy),                  # to the access point
+                ("AP", "eth1", busy, busy * 0.3),
+                ("Switch", "Port 3", 0, quiet), ("Switch", "Port 4", quiet, 0),  # alike, but only broadcasts
+                ("Firewall", "wan1", 3e6, 1e6)]:
+            rows += [(device, f"if.{port}.in", ts, inbound), (device, f"if.{port}.out", ts, outbound)]
+    conn.executemany("INSERT INTO samples VALUES (?, ?, ?, ?)", rows)
+    conn.execute("INSERT INTO flows VALUES ('Firewall', ?, 'a', 'internal', 'wan1', '192.0.2.40', '', 1, 1)", (now,))
+    conn.commit()
+    conn.close()
+
+    def port(name, inbound, outbound, description="", speed=1e9):
+        return {"name": name, "description": description or name, "state": "up", "speed": speed, "in": inbound, "out": outbound}
+    states = [
+        {"name": "Firewall", "type": "firewall", "host": "192.0.2.1", "status": "up", "interfaces": [
+            port("wan1", 3e6, 1e6), port("internal", 4e6, 5e6), port("guest", 0, 0)]},
+        {"name": "Switch", "type": "switch", "host": "192.0.2.2", "status": "up", "interfaces": [
+            port("Port 1", 5e6, 4e6, "Uplink"), port("Port 2", 1e6, 6e6, speed=1e8), port("Port 3", 0, 1e5, "Camera"),
+            port("Port 4", 1e5, 0)]},
+        {"name": "AP", "type": "accesspoint", "host": "192.0.2.3", "status": "up", "interfaces": [port("eth1", 6e6, 1e6), port("wlan0", 1, 1)],
+         "clients": [{"mac": "00:00:5e:00:53:01", "ip": "192.0.2.30", "name": "Phone", "signal": -50, "speed": 72, "band": "5 GHz"},
+                     {"mac": "00:00:5e:00:53:02", "ip": "192.0.2.31", "name": None, "signal": -60, "speed": 24, "band": "2.4 GHz"}]},
+        {"name": "Phone", "type": "other", "host": "192.0.2.30", "status": "up", "interfaces": []},
+        {"name": "NAS", "type": "nas", "host": "192.0.2.40", "status": "up", "interfaces": []},
+        {"name": "Printer", "type": "printer", "host": "192.0.2.50", "status": "down", "interfaces": []},
+        {"name": "Blog", "type": "website", "host": "blog.example.com", "status": "up", "interfaces": []},
+    ]
+    top = Topology(db).build(states, [], now)
+    pairs = {(l["nodes"][0], l["nodes"][1]): l for l in top["links"]}
+    cable = pairs[("device:Firewall", "device:Switch")]
+    assert cable["how"] == "traffic" and cable["ends"] == [("Firewall", "internal"), ("Switch", "Port 1")] and cable["match"] > 0.9
+    assert cable["meter"]["device"] == "Firewall" and cable["down"] == 5e6  # measured nearer the internet: its out is down
+    ap = pairs[("device:Switch", "device:AP")]
+    assert ap["how"] == "traffic" and ap["speed"] == 1e8 and ap["down"] == 6e6
+    assert pairs[("internet", "device:Firewall")]["down"] == 3e6                         # from the internet: wan1 in
+    assert pairs[("device:AP", "device:Phone")]["how"] == "wifi" and pairs[("device:AP", "device:Phone")]["rate"] == 72
+    assert ("device:AP", "client:00:00:5e:00:53:02") in pairs
+    assert pairs[("device:Firewall", "network:Firewall:guest")]["how"] == "network"
+    # Broadcast-only ports look alike but aren't joined; they're shown as ports, by description
+    assert not any(set(l["nodes"]) == {"port:Switch:Port 3", "port:Switch:Port 4"} for l in top["links"])
+    assert {n["label"] for n in top["nodes"] if n["kind"] == "port"} == {"Camera", "Port 4"}
+    # The NAS is only in the firewall's log: on the switch behind that port, its own port not known
+    assert ("device:Switch", "somewhere:device:Switch") in pairs and ("somewhere:device:Switch", "device:NAS") in pairs
+    nodes = {n["id"]: n for n in top["nodes"]}
+    assert nodes["device:Printer"]["unplaced"] and "device:Blog" not in nodes
+    assert nodes["internet"]["depth"] == 0 and nodes["device:Firewall"]["depth"] == 1 and nodes["device:AP"]["depth"] == 3
+    # Set by hand: wins, and the device is placed
+    top = Topology(db).build(states, [{"from": "Switch:Port 3", "to": "Printer"}], now)
+    assert any(l["how"] == "config" and l["nodes"] == ["device:Switch", "device:Printer"] for l in top["links"])
+    assert not any(n.get("unplaced") for n in top["nodes"])
+    with pytest.raises(ConfigError, match="links"):
+        load_config(write(tmp_path, "devices:\n  - {name: R, host: 192.0.2.1}\nlinks:\n  - {from: R, to: Nowhere}\n"))
+
+
+def jpeg_taken(day):
+    """A tiny JPEG whose Exif says when it was taken."""
+    import struct
+    text = day.encode() + b"\0"
+    tiff = b"II*\0" + struct.pack("<I", 8)
+    tiff += struct.pack("<H", 1) + struct.pack("<HHII", 0x8769, 4, 1, 26) + struct.pack("<I", 0)
+    tiff += struct.pack("<H", 1) + struct.pack("<HHII", 0x9003, 2, len(text), 44) + struct.pack("<I", 0) + text
+    app1 = b"Exif\0\0" + tiff
+    return b"\xff\xd8\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + b"\xff\xda\0\x02" + b"\0" * 10 + b"\xff\xd9"
+
+
+def photo_folder(tmp_path):
+    folder = tmp_path / "photos"
+    (folder / "2019-06-12 Cornwall").mkdir(parents=True)
+    (folder / "2019-06-12 Cornwall" / "beach.JPG").write_bytes(jpeg_taken("2019:06:12 10:30:00"))
+    (folder / "garden.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 20)
+    for skipped in ("@eaDir/beach.JPG/SYNOPHOTO_THUMB_XL.jpg", "#recycle/old.jpg", ".hidden.jpg", "notes.txt", "clip.mov"):
+        (folder / skipped).parent.mkdir(parents=True, exist_ok=True)
+        (folder / skipped).write_bytes(b"\xff\xd8 not shown")
+    (folder / "empty.jpg").write_bytes(b"")
+    (tmp_path / "secret.jpg").write_bytes(b"\xff\xd8 outside")
+    (folder / "link.jpg").symlink_to(tmp_path / "secret.jpg")
+    return folder
+
+
+def test_photos_for_the_home_page(tmp_path):
+    from homenms.photos import Photos, taken
+    folder = photo_folder(tmp_path)
+    assert taken(folder / "2019-06-12 Cornwall" / "beach.JPG") == "2019-06-12"
+    assert taken(folder / "garden.png") is None
+    photos = Photos()
+    photos.scan(folder)
+    assert sorted(p for _, p in photos.found) == ["2019-06-12 Cornwall/beach.JPG", "garden.png"] and photos.error is None
+    # Each photo once per pass, the same for every screen, changing at the end of each slot.
+    seen = [photos.current(3600, now=t)["photo"]["id"] for t in (0, 1800, 3600, 7200, 10800)]
+    assert seen[0] == seen[1] and len(set(seen[:2] + seen[2:3])) == 2 and len(set(seen[3:])) == 2
+    assert photos.current(3600, now=0, offset=1)["photo"]["id"] == seen[2]
+    shown = photos.current(3600, now=1800)
+    assert shown["next"] == 3600 and shown["count"] == 2
+    beach = next(photos.current(3600, now=t * 3600)["photo"] for t in range(2)
+                 if photos.current(3600, now=t * 3600)["photo"]["album"])
+    assert beach == {"id": beach["id"], "album": "2019-06-12 Cornwall", "taken": "2019-06-12"}
+    assert photos.file(beach["id"])[1] == "image/jpeg" and photos.file("../secret.jpg") is None
+    photos.scan(tmp_path / "not-mounted")
+    assert photos.found == [] and "is the share mounted" in photos.error
+    assert "photo" not in photos.current(3600) and photos.current(3600)["configured"]
+    photos.scan(None)
+    assert photos.current(3600)["configured"] is False and photos.error is None
+
+
+OPEN_METEO = {
+    "current": {"time": "2026-12-18T14:15", "temperature_2m": 6.6, "apparent_temperature": 3.2, "weather_code": 61,
+                "is_day": 1, "wind_speed_10m": 12.4},
+    "hourly": {"time": [f"2026-12-{d}T{h:02d}:00" for d in (18, 19) for h in range(24)],
+               "temperature_2m": [float(h % 24) for h in range(48)], "weather_code": [3] * 48,
+               "precipitation_probability": [70] * 24 + [10] * 24, "is_day": [int(8 <= h % 24 < 16) for h in range(48)]},
+    "daily": {"time": ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"], "weather_code": [61, 0, 71, 3],
+              "temperature_2m_max": [8.4, 9, 2, 5], "temperature_2m_min": [2.6, 1, -1, 0],
+              "precipitation_probability_max": [80, 10, 60, 20],
+              "sunrise": [f"2026-12-{d}T08:04" for d in (18, 19, 20, 21)], "sunset": [f"2026-12-{d}T15:53" for d in (18, 19, 20, 21)]},
+}
+
+
+def test_weather_summary():
+    from homenms.weather import summarise
+    w = summarise(OPEN_METEO, now=1000)
+    assert w["now"] == {"temp": 7, "feels": 3, "wind": 12, "day": True, "rain": 70, "code": 61, "text": "Light rain", "icon": "🌦️"}
+    assert [h["time"] for h in w["hours"][:3]] == ["15:00", "16:00", "17:00"] and len(w["hours"]) == 12
+    assert w["hours"][0]["icon"] == "☁️" and w["hours"][1]["temp"] == 16
+    assert w["today"]["high"] == 8 and w["today"]["sunset"] == "15:53"
+    assert [(d["date"], d["text"], d["low"]) for d in w["days"]] == [
+        ("2026-12-19", "Sunny", 1), ("2026-12-20", "Light snow", -1), ("2026-12-21", "Cloudy", 0)]
+    assert summarise({})["now"]["temp"] is None  # an odd answer doesn't break the page
+
+
+def fake_open_meteo():
+    """A local stand-in for Open-Meteo: the tests never go online."""
+    import http.server
+    import json
+    import threading
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            body = json.dumps(OPEN_METEO).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}/v1/forecast", asked
+
+
+def test_home_page_api(tmp_path, monkeypatch):
+    import homenms.weather
+    from homenms.configfile import ConfigEditor
+    server, url, asked = fake_open_meteo()
+    monkeypatch.setattr(homenms.weather, "URL", url)
+    folder = photo_folder(tmp_path)
+    path = write(tmp_path, "site: {name: Home, latitude: 51.50123, longitude: -0.12}\ndevices: []\n")
+    editor = ConfigEditor(path)
+    with pytest.raises(ConfigError, match="mounted"):
+        editor.set_slideshow(str(tmp_path / "nowhere"), 3600)
+    editor.set_slideshow(str(folder), "60")
+    config = editor.save()
+    assert (config.slideshow_folder, config.slideshow_every, config.weather) == (folder, 60, True)
+    assert list(load_config(path).__dict__) and "slideshow:" in path.read_text().split("devices:")[0]  # near the top
+    for bad in ("slideshow: {every: 60}", f"slideshow: {{folder: {folder}, every: 5}}", f"slideshow: {{folder: {folder}, every: soon}}"):
+        with pytest.raises(ConfigError, match="slideshow"):
+            load_config(write(tmp_path, bad + "\ndevices: []\n"))
+    try:
+        with TestClient(create_app(config, path)) as client:
+            assert "Nerd Zone" in client.get("/").text and 'id="tiles"' in client.get("/nerd").text
+            shown = client.get("/api/slideshow").json()
+            for _ in range(50):  # the first look through the folder runs in the background
+                if shown["count"]:
+                    break
+                time.sleep(0.05)
+                shown = client.get("/api/slideshow").json()
+            assert shown["count"] == 2 and shown["every"] == 60
+            photo = client.get(f"/api/slideshow/photo/{shown['photo']['id']}")
+            assert photo.status_code == 200 and photo.content[:2] in (b"\xff\xd8", b"\x89P")
+            assert client.get("/api/slideshow/photo/nope").status_code == 404
+            assert client.get("/api/slideshow/photo/..%2F..%2Fsecret.jpg").status_code == 404
+            weather = client.get("/api/weather").json()
+            assert weather["enabled"] and weather["now"]["text"] == "Light rain" and "51.5" not in str(weather)
+            client.get("/api/weather")
+            assert len(asked) == 1 and "latitude=51.5&longitude=-0.12" in asked[0]  # kept, and the place rounded
+    finally:
+        server.shutdown()
+    editor = ConfigEditor(path)
+    editor.set_weather(False)
+    editor.set_slideshow("", None)
+    config = editor.save()
+    assert config.weather is False and config.slideshow_folder is None and "slideshow" not in path.read_text()
+    with TestClient(create_app(config, path)) as client:
+        assert client.get("/api/weather").json() == {"enabled": False}
+        assert client.get("/api/slideshow").json()["configured"] is False
+
+
+def test_power_gauge_learns_what_is_usual(tmp_path):
+    from homenms.energy import SCALE_DEFAULT, usage_scale
+    store = Store(tmp_path / "t.db")
+    now = 1_800_000_000
+    assert usage_scale(store.conn, "Battery", now) == SCALE_DEFAULT  # nothing learned yet
+    # A day of readings: mostly 400-700 W, with a kettle (3 kW) now and then.
+    for i in range(2880):
+        watts = 3000 if i % 50 == 0 else 400 + (i * 37) % 300
+        store.write("Battery", now - i * 30, {"power.home": watts})
+    store.write("Other", now, {"power.home": 9000})
+    scale = usage_scale(store.conn, "Battery", now)
+    assert scale["learned"] and 500 <= scale["low"] <= 560 and 620 <= scale["high"] <= 700 and scale["top"] == 4000
+    store.close()
+
+
+def test_power_api(tmp_path):
+    path = write(tmp_path, "devices:\n  - {name: Battery, type: battery, host: 127.0.0.1, checks: {sigenergy: {port: 1}}}\n")
+    with TestClient(create_app(load_config(path), path)) as client:
+        power = client.get("/api/power").json()
+        assert power["available"] and power["device"] == "Battery" and power["home"] is None
+        assert power["scale"]["low"] < power["scale"]["high"] < power["scale"]["top"]
+    path = write(tmp_path, "devices: []\n")
+    with TestClient(create_app(load_config(path), path)) as client:
+        assert client.get("/api/power").json() == {"available": False}

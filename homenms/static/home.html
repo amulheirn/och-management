@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><!--site--></title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%230aac23'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
+</head>
+<body class="homepage">
+<header>
+  <h1><!--logo--><span id="site"><!--site--></span></h1>
+  <nav><button id="fullscreen" class="action" title="Fill the screen: good for a tablet on the wall" hidden>Full screen</button><a href="/" aria-current=page>Home</a><a href="/nerd">Nerd Zone</a></nav>
+</header>
+<main class="home">
+  <div class="left">
+  <figure id="frame" class="frame panel">
+    <img id="backdrop" alt="" aria-hidden="true">
+    <img id="photo" alt="">
+    <button id="prev" class="step" aria-label="Previous photo">‹</button>
+    <button id="next" class="step" aria-label="Next photo">›</button>
+    <figcaption id="caption"></figcaption>
+    <div id="nophoto" class="nophoto" hidden></div>
+  </figure>
+  <section id="power" class="panel power" aria-labelledby="power-title" hidden>
+    <div class="meter">
+      <h2 id="power-title">Electricity we're using</h2>
+      <svg id="gauge" viewBox="0 0 240 138" role="img" aria-labelledby="power-words"></svg>
+      <p id="power-words" class="words"></p>
+      <p id="power-from" class="from muted"></p>
+    </div>
+    <div class="today">
+      <h2>Today: where it came from, and where it went</h2>
+      <div id="flow" class="energy-chart"></div>
+    </div>
+  </section>
+  </div>
+  <div class="side">
+    <section class="panel clock" aria-label="Time">
+      <p id="greeting" class="greeting"></p>
+      <p id="time" class="time"></p>
+      <p id="date" class="date"></p>
+    </section>
+    <section class="panel weather" aria-labelledby="weather-title">
+      <h2 id="weather-title" class="sr-only">Weather</h2>
+      <div id="weather"><p class="muted">Looking at the sky…</p></div>
+    </section>
+  </div>
+</main>
+<div id="tooltip" hidden></div>
+<script src="/static/common.js"></script>
+<script src="/static/energy.js"></script>
+<script src="/static/home.js"></script>
+</body>
+</html>

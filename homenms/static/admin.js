@@ -17,6 +17,8 @@ function render(data) {
   document.title = `Admin – ${data.site.name}`;
   $("remove-logo").hidden = !data.site.logo;
   for (const field of ["latitude", "longitude"]) $("location-form").elements[field].value = data.site[field] ?? "";
+  $("location-form").elements.weather.checked = data.site.weather;
+  showSlideshow(data.slideshow);
   const checks = d => [d.ping && "ping", d.snmp && `SNMP (${d.snmp.credential})`, d.airport != null && "AirPort", d.sigenergy && "Sigenergy", d.netgear && "Netgear", d.webos && "LG TV", d.cloud && "Cloud link", d.wifi && "Wi-Fi presence",
     d.logs.length && `${d.logs.length} log${d.logs.length > 1 ? "s" : ""}`].filter(Boolean).join(", ");
   const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map(h => el("th", {}, h))), ...rows.map(cells => el("tr", {}, ...cells.map(c => el("td", {}, c)))));
@@ -255,11 +257,36 @@ place.addEventListener("submit", async event => {
   event.preventDefault();
   const [latitude, longitude] = ["latitude", "longitude"].map(f => place.elements[f].value.trim() || null);
   try {
-    render(await call("PUT", "/api/admin/site/location", { latitude, longitude }));
-    say("message", latitude ? "Saved the place. Pages set to Auto now turn dark at sunset there." : "Forgot the place. Auto now follows each device's own setting.", "ok");
+    render(await call("PUT", "/api/admin/site/location", { latitude, longitude, weather: place.elements.weather.checked }));
+    say("message", latitude ? "Saved the place. Pages set to Auto turn dark at sunset there." : "Saved, with no place: Auto follows each device's own setting, and the Home page has no weather.", "ok");
     window.dispatchEvent(new Event("homenms-sun"));
   } catch (error) { say("message", error.message); }
 });
+// --- home page photos ---
+const photos = $("slideshow-form");
+function showSlideshow(show) {
+  photos.elements.folder.value = show.folder;
+  const every = photos.elements.every;
+  if (![...every.options].some(o => o.value === String(show.every)))
+    every.append(el("option", { value: show.every }, `Every ${show.every} seconds`));
+  every.value = String(show.every);
+  const looked = show.looked ? ` Last looked at ${new Date(show.looked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : "";
+  $("slideshow-state").textContent = !show.folder ? "No folder chosen: the Home page says where to set one."
+    : show.error ? `Can't show photos: ${show.error}.${looked}` : `${show.found.toLocaleString()} photos found in ${show.path}.${looked}`;
+  $("slideshow-state").className = show.folder && show.error ? "message" : "muted";
+}
+photos.addEventListener("submit", async event => {
+  event.preventDefault();
+  const folder = photos.elements.folder.value.trim();
+  say("message", folder ? "Looking through the folder…" : "", "warn");
+  try {
+    render(await call("PUT", "/api/admin/slideshow", { folder, every: Number(photos.elements.every.value) }));
+    say("message", folder ? "Saved the photo folder." : "The Home page now shows no photos.", "ok");
+  } catch (error) { say("message", error.message); }
+});
+
+place.elements.weather.addEventListener("change", () => place.requestSubmit());
+
 async function setLogo(method, file) {
   try {
     const response = await fetch("/api/admin/logo", { method, headers: { "X-HomeNMS": "1" }, body: file });

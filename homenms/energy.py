@@ -124,3 +124,22 @@ def day_energy(conn: sqlite3.Connection, device: str, day: dt.date, now: Optiona
         "uses": {s: round(sum(f["kwh"] for f in flows if f["to"] == s), 3) for s in SINKS},
         "reported": {f"{side}.{name}": value for (side, name), value in totals.items()},
     }
+
+
+# For the Home page's gauge: what counts as low and high is this house's own normal use.
+SCALE_DAYS = 14
+SCALE_DEFAULT = {"low": 500.0, "high": 1500.0, "top": 4000.0, "learned": False}
+
+
+def usage_scale(conn: sqlite3.Connection, device: str, now: int) -> Dict[str, object]:
+    """Home power (W) below which use is lower than usual (the quietest 40% of readings) and above which it's
+    more than usual (the busiest 20%), and the gauge's top. Until there's a day of readings, plain guesses."""
+    values = [row[0] for row in conn.execute(
+        "SELECT value FROM samples WHERE device = ? AND metric = 'power.home' AND ts >= ? AND value >= 0 ORDER BY value",
+        (device, now - SCALE_DAYS * 86400))]
+    if len(values) < 500:
+        return dict(SCALE_DEFAULT)
+    at = lambda share: values[min(len(values) - 1, int(len(values) * share))]
+    low, high = at(0.4), max(at(0.8), at(0.4) + 100)
+    top = max(at(0.99) * 1.1, high * 2)
+    return {"low": round(low), "high": round(high), "top": float(-(-top // 1000) * 1000), "learned": True}

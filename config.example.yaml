@@ -2,7 +2,11 @@
 # site:
 #   name: Home network
 #   latitude: 51.50        # where you are: the Auto theme turns the pages dark from sunset to sunrise here
-#   longitude: -0.12
+#   longitude: -0.12       # and the Home page's weather, from Open-Meteo (sent only this place, rounded)
+#   weather: false         # no weather on the Home page, and nothing looked up online
+# slideshow:               # photos for the Home page
+#   folder: /Volumes/photo/Family   # a folder on this machine, such as a NAS share mounted here
+#   every: 3600            # seconds each photo is shown
 server:
   host: 127.0.0.1      # 0.0.0.0 exposes it to your LAN
   require_login: false # true: the dashboard needs the admin login too, not just the admin page
@@ -18,6 +22,8 @@ syslog:
   port: 5514           # use 514 if a device can't be told to use another port
 log_retention_days: 7
 # vpn: [Example Networks, 198.51.100.7]   # more networks to mark as VPN in the top destinations
+# links:                                   # for the network map, where it can't work a link out itself
+#   - {from: "Switch:Port 3", to: Printer}  # each end: a device's name, optionally with :port
 log_max_lines: 200000  # per log, whichever limit is hit first
 
 credentials:

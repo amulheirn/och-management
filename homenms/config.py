@@ -63,6 +63,10 @@ class Config:
     require_login: bool = False
     site_name: str = "Home network"
     site_location: Optional[Tuple[float, float]] = None  # latitude, longitude: for dark pages after sunset
+    weather: bool = True  # the home page's forecast, looked up online for the site's place
+    slideshow_folder: Optional[Path] = None  # photos for the home page, such as a NAS share mounted here
+    slideshow_every: int = 3600  # seconds each photo is shown
+    links: List[Dict[str, str]] = field(default_factory=list)  # for the network map: {from, to}, "Device" or "Device:port"
     vpn: List[str] = field(default_factory=list)  # owners or addresses to mark as VPN, besides the well-known ones
 
 
@@ -168,6 +172,35 @@ def website_host(url: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.hostname or not HOST.match(parts.hostname):
         raise ConfigError(f"'{url}' is not a web address: it should start with https://")
     return parts.hostname
+
+
+def _links(entries: Any, devices: List[Device]) -> List[Dict[str, str]]:
+    """Links for the network map that it can't work out itself: each end "Device" or "Device:port"."""
+    if not isinstance(entries or [], list):
+        raise ConfigError("links must be a list, each with from and to")
+    names, result = {d.name for d in devices}, []
+    for entry in entries or []:
+        ends = {side: str((entry or {}).get(side) or "").strip() for side in ("from", "to")}
+        for end in ends.values():
+            if end.partition(":")[0].strip() not in names:
+                raise ConfigError(f"links: '{end}' should be a device's name, optionally with :port")
+        result.append(ends)
+    return result
+
+
+def _slideshow(entry: Any, base: Path) -> Tuple[Optional[Path], int]:
+    """The home page's photo folder, and how long each photo stays up."""
+    if not entry:
+        return None, 3600
+    if not isinstance(entry, dict) or not str(entry.get("folder") or "").strip():
+        raise ConfigError("slideshow needs a folder, such as folder: /Volumes/photo")
+    try:
+        every = int(entry.get("every", 3600))
+    except (TypeError, ValueError):
+        raise ConfigError("slideshow: every is a number of seconds, such as 3600 for an hour") from None
+    if not 10 <= every <= 7 * 86400:
+        raise ConfigError("slideshow: every must be between 10 seconds and a week (604800)")
+    return base / Path(str(entry["folder"]).strip()).expanduser(), every
 
 
 def _location(site: Any) -> Optional[Tuple[float, float]]:
@@ -279,6 +312,7 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
             raise ConfigError(f"{name}: the wifi check needs the device's mac address, like 00:00:5e:00:53:01")
         logs += _log_sources(devices[-1], entry.get("logs"), syslog_port)
     devices += _websites(raw.get("websites"), devices, default_interval)
+    slideshow_folder, slideshow_every = _slideshow(raw.get("slideshow"), base)
     return Config(
         devices=devices,
         credentials=credentials,
@@ -290,8 +324,12 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
         syslog_host=syslog.get("host", "0.0.0.0"),
         syslog_port=syslog_port,
         vpn=[str(v).strip() for v in _vpn(raw.get("vpn")) if str(v).strip()],
+        links=_links(raw.get("links"), devices),
         site_name=str((raw.get("site") or {}).get("name") or "Home network"),
         site_location=_location(raw.get("site") or {}),
+        weather=(raw.get("site") or {}).get("weather", True) is not False,
+        slideshow_folder=slideshow_folder,
+        slideshow_every=slideshow_every,
         require_login=bool(server.get("require_login", False)),
         log_retention_days=int(raw.get("log_retention_days", 7)),
         log_max_lines=int(raw.get("log_max_lines", 200000)),

@@ -18,10 +18,13 @@ from .collectors.http import Icons
 from .config import Config, ConfigError
 from .configfile import ConfigEditor
 from .db import Store
-from .energy import day_energy
+from .energy import day_energy, usage_scale
 from .hosts import Hosts, arp_table
 from .presence import WIFI
+from .photos import Photos
 from .sun import daylight
+from .topology import Topology
+from .weather import Weather
 from .logs import LogManager, LogStore, parse_levels
 from .names import Addresses
 from .poller import DevicePoller, Poller
@@ -30,9 +33,10 @@ from .talkers import BUCKET, Talkers
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
-PAGES = {"/": "index.html", "/websites": "websites.html", "/traffic": "traffic.html", "/admin": "admin.html", "/login": "login.html"}
+PAGES = {"/": "home.html", "/nerd": "index.html", "/network": "network.html", "/websites": "websites.html", "/traffic": "traffic.html", "/admin": "admin.html", "/login": "login.html"}
 PUBLIC = ("/login", "/logo", "/static/", "/api/session", "/api/sun")  # reachable even when require_login is on
 TIMELINE_HOURS, TIMELINE_BUCKET = 24, 1800
+PHOTO_RESCAN = 3600  # seconds between looks through the photo folder for new photos
 COOKIE = "homenms_session"
 HEADERS = {
     # Always revalidate, so an upgrade never leaves a browser running old scripts.
@@ -84,9 +88,14 @@ class Runtime:
         self.talkers = Talkers(config.database)
         self.talkers.backfill({s.id: s.device for s in config.logs if s.traffic})
         self.hosts = Hosts(config.database)
+        self.topology = Topology(config.database)
         self.hosts.backfill(s.id for s in config.logs if s.type == "syslog")
         WIFI.hosts = self.hosts  # so the car's check can see what the firewall has logged
         self.arp: Optional[asyncio.Task] = None
+        self.photos, self.weather = Photos(), Weather()
+        self.photo_task: Optional[asyncio.Task] = None
+        self.scales: Dict[str, Any] = {}  # device: (when worked out, the power gauge's scale)
+        self.rescan = asyncio.Event()
         self.poller = Poller(config, self.store)
         self.logs = LogManager(config, self.log_store, self.talkers, self.hosts)
         self.lock = asyncio.Lock()
@@ -95,6 +104,20 @@ class Runtime:
         self.poller.start()
         await self.logs.start()
         self.arp = asyncio.create_task(self._arp_loop())
+        self.photo_task = asyncio.create_task(self._photo_loop())
+
+    async def _photo_loop(self) -> None:
+        """Look through the photo folder at the start, hourly, and when it's changed."""
+        while True:
+            self.rescan.clear()
+            try:
+                await asyncio.to_thread(self.photos.scan, self.config.slideshow_folder)
+            except Exception:
+                log.exception("looking for photos failed")
+            try:
+                await asyncio.wait_for(self.rescan.wait(), PHOTO_RESCAN)
+            except asyncio.TimeoutError:
+                pass
 
     async def _arp_loop(self) -> None:
         """Addresses for Wi-Fi clients that the firewall's logs haven't mentioned."""
@@ -120,14 +143,17 @@ class Runtime:
     async def reload(self, config: Config) -> None:
         old, self.config = self.config, config
         await self.poller.reload(config)
+        if old.slideshow_folder != config.slideshow_folder:
+            self.rescan.set()
         if (old.logs, old.syslog_host) != (config.logs, config.syslog_host):
             await self.logs.stop()
             self.logs = LogManager(config, self.log_store, self.talkers, self.hosts)
             await self.logs.start()
 
     async def stop(self) -> None:
-        if self.arp:
-            self.arp.cancel()
+        for task in (self.arp, self.photo_task):
+            if task:
+                task.cancel()
         await self.logs.stop()
         await self.poller.stop()
         for store in (self.store, self.log_store, self.talkers, self.hosts):
@@ -209,6 +235,46 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
         up, change = daylight(*where)
         return {"located": True, "dark": not up, "next": change}
 
+    # --- home page ---
+
+    @app.get("/api/weather")
+    async def weather():
+        config = running().config
+        if not config.weather:
+            return {"enabled": False}
+        if not config.site_location:
+            return {"enabled": True, "located": False}
+        return {"enabled": True, **await running().weather.get(*config.site_location)}
+
+    @app.get("/api/power")
+    async def power():
+        """The house's power use now, from the first home battery that measures it, for the Home page's gauge."""
+        runtime, now = running(), int(time.time())
+        found = next((p for p in runtime.poller.devices.values()
+                      if p.device.type == "battery" and "sigenergy" in p.device.checks), None)
+        if not found:
+            return {"available": False}
+        name = found.device.name
+        if name not in runtime.scales or now - runtime.scales[name][0] > 3600:
+            runtime.scales[name] = (now, usage_scale(runtime.store.conn, name, now))
+        values = {m["key"]: m["value"] for m in found.state["metrics"]}
+        return {"available": True, "device": name, "up": found.state["status"] in ("up", "warning"), "updated": found.state["last_seen"],
+                **{key: values.get(f"power.{key}") for key in ("home", "solar", "battery", "grid")},
+                "charge": values.get("battery.charge"), "scale": runtime.scales[name][1]}
+
+    @app.get("/api/slideshow")
+    async def slideshow(offset: int = Query(0, ge=-100_000, le=100_000)):
+        runtime = running()
+        return await asyncio.to_thread(runtime.photos.current, runtime.config.slideshow_every, None, offset)
+
+    @app.get("/api/slideshow/photo/{key}")
+    async def slideshow_photo(key: str):
+        found = await asyncio.to_thread(running().photos.file, key)
+        if not found:
+            raise HTTPException(404, "no such photo")
+        # The address changes when the photo does, so it can be kept a while.
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=86400"})
+
     @app.get("/api/session")
     async def session(request: Request):
         return {"user": user(request), "configured": auth.account() is not None,
@@ -242,6 +308,12 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
             {**d.state, "clients": runtime.clients(d.state["clients"]), "timeline": runtime.store.history(
                 name, ["status"], now - TIMELINE_HOURS * 3600, TIMELINE_BUCKET, worst=True)["status"]}
             for name, d in runtime.poller.devices.items()]}
+
+    @app.get("/api/topology")
+    async def topology():
+        runtime = running()
+        states = [{**d.state, "clients": runtime.clients(d.state["clients"])} for d in runtime.poller.devices.values()]
+        return await asyncio.to_thread(runtime.topology.build, states, runtime.config.links)
 
     @app.get("/api/history")
     async def history(device: str, metric: List[str] = Query(..., max_length=50),
@@ -369,9 +441,14 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
 
     def listing() -> Dict[str, Any]:
         editor = ConfigEditor(config_path)
+        runtime = running()
+        photos = runtime.photos
         return {"devices": editor.devices(), "websites": editor.websites(), "credentials": editor.credentials(),
-                "syslog_port": running().config.syslog_port, "site": {"name": running().config.site_name, "logo": logo_path.exists(),
-                **dict(zip(("latitude", "longitude"), running().config.site_location or (None, None)))}}
+                "syslog_port": runtime.config.syslog_port, "site": {"name": runtime.config.site_name, "logo": logo_path.exists(),
+                "weather": runtime.config.weather,
+                **dict(zip(("latitude", "longitude"), runtime.config.site_location or (None, None)))},
+                "slideshow": {**editor.slideshow(), "found": len(photos.found), "error": photos.error,
+                              "looked": photos.scanned, "path": str(runtime.config.slideshow_folder or "")}}
 
     async def edit(change) -> Dict[str, Any]:
         async with running().lock:
@@ -389,8 +466,17 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
         return await edit(lambda e: e.set_site(name))
 
     @api.put("/site/location")
-    async def change_location(latitude: Any = Body(None), longitude: Any = Body(None)):
-        return await edit(lambda e: e.set_location(latitude, longitude))
+    async def change_location(latitude: Any = Body(None), longitude: Any = Body(None), weather: Any = Body(None)):
+        def change(editor: ConfigEditor) -> None:
+            editor.set_location(latitude, longitude)
+            editor.set_weather(weather)
+        return await edit(change)
+
+    @api.put("/slideshow")
+    async def change_slideshow(folder: Any = Body(""), every: Any = Body(3600)):
+        await edit(lambda e: e.set_slideshow(folder, every))
+        await asyncio.to_thread(running().photos.scan, running().config.slideshow_folder)  # so the answer says what's there
+        return listing()
 
     @api.put("/logo")
     async def change_logo(request: Request):

@@ -50,10 +50,19 @@ This software is offered under GPL-3.0-or-later terms.  Use at your own risk - t
 
 ## Pages
 
-- **Dashboard**: drag a tile by its handle (or focus the handle and use the arrow keys). Tiles can
+- **Home**: the family page, at `/`: a big clock, the weather, a photo from the NAS that changes
+  every hour, and a gauge of the electricity the house is using. See *The Home page* below.
+- **Nerd Zone**: the dashboard, at `/nerd`. Drag a tile by its handle (or focus the handle and use the arrow keys). Tiles can
   also be widened (logs up to four columns), minimised or hidden. The layout is remembered by each
   browser. Access points and switches share
   the LAN Infrastructure tile, and cameras share the Cameras tile (when there are two or more).
+- **Network**: a 3D map of how everything connects, from the internet down to each Wi-Fi client, with
+  the traffic on every cable. Drag the background to turn it round and look from another side (or use
+  the arrow keys, or tick Spin); nearer pieces are bigger, farther ones fainter, and a faint ring marks
+  each step down from the internet. Drag any piece with the mouse or a finger and the rest follows on
+  springs; let go and it settles back. Pinch or scroll to zoom; Shift-drag, right-drag or two fingers
+  move it about. Reset view turns it back to the start. Tap a piece or a link for details and the last
+  day's traffic on it. See *The network map* below.
 - **Traffic**: a diagram of traffic between the firewall's interfaces, top talkers, and the traffic
   log. Click a band (or an interface) for its hosts, applications and history, and a log line to see
   it as it was sent. A band is as wide at each end as what that side sent, and takes the colour of
@@ -77,6 +86,61 @@ whether it's dark and when that changes, but not where the site is.
 
 The Admin page edits `config.yaml`, keeping your comments, and leaves the previous version in
 `config.yaml.bak`. Passwords go to `.env` and are never shown again.
+
+## The Home page
+
+The front page is for everyone in the house: the time and date, today's weather and the next few
+hours and days, a line of advice when it's worth giving one (an umbrella, a frost, snow), and a photo.
+Everything else is in the **Nerd Zone**. On a tablet, **Full screen** hides the menus; tap the clock
+or use the browser's own gesture to leave it.
+
+**Electricity**, if there's a home battery (Sigenergy): a dial, like a car's speedometer, for the
+power the house is using now, with a face and a word for the children: green is less than usual,
+amber about usual, red more than usual ("Switch off what you're not using"). Usual is learned from
+the last two weeks of readings: the quietest 40% are green and the busiest 20% red, so the dial suits
+the house rather than a national average. Until there's a day of readings it guesses (0.5 and 1.5 kW).
+Beside it, where the power is coming from now (sun, battery, grid), and the battery tile's chart of
+where today's energy came from and went. It updates every 30 seconds.
+
+**Weather** comes from [Open-Meteo](https://open-meteo.com), which is free and needs no account. It
+needs the site's place (latitude and longitude, under Site on the Admin page). The app asks for the
+forecast at most every 15 minutes, however many screens are showing it, and sends nothing but the
+place, rounded to about a kilometre. Untick *Show the weather* on the Admin page (or set
+`site.weather: false`) and nothing is looked up online. Temperatures are in °C and wind in mph.
+
+**Photos** come from a folder on the machine running the app, and its subfolders: JPEG, PNG, GIF
+and WebP (HEIC photos are skipped, as most browsers can't show them; an iPhone set to Camera › Formats ›
+Most Compatible takes JPEGs instead). For photos on a NAS, mount its shared folder and choose that folder under
+*Home page photos* on the Admin page, or in `config.yaml`:
+
+```yaml
+slideshow:
+  folder: /Volumes/photo/Family   # where the share is mounted
+  every: 3600                     # seconds each photo is shown (10 seconds to a week)
+```
+
+The photo changes on the hour, and every screen shows the same one. Each photo is shown once, in a
+shuffled order, before any repeats. Swipe, or use the arrows or arrow keys, to look at others; at the
+next change the page goes back to the shared one. Below each photo is its folder's name and, if the
+camera recorded it, when it was taken ("June 2019 · 7 years ago", or "On this day in 2019"). Hidden
+files and Synology's own folders (`@eaDir`, `#recycle`) are skipped, and the folder is looked
+through again every hour for new photos.
+
+Mounting the share:
+
+- **Mac**: in Finder, Go › Connect to Server, `smb://` and your NAS and share, such as `smb://nas.local/photo`. It appears
+  under `/Volumes`. Add it to your Login Items so it comes back after a restart.
+- **Linux** (with the service below): give the NAS a user that can only read the photos, then
+
+  ```sh
+  sudo apt install cifs-utils
+  sudo mkdir -p /mnt/photos
+  sudo install -m 600 /dev/null /etc/homenms-nas    # then put in it: username=... and password=...
+  echo '//192.168.1.4/photo /mnt/photos cifs credentials=/etc/homenms-nas,ro,uid=homenms,gid=homenms,file_mode=0440,dir_mode=0550,_netdev,x-systemd.automount 0 0' | sudo tee -a /etc/fstab
+  sudo systemctl daemon-reload && sudo mount /mnt/photos
+  ```
+
+  and choose `/mnt/photos` as the folder.
 
 ## Home batteries (Sigenergy)
 
@@ -247,6 +311,35 @@ company names, addresses or ranges in `config.yaml`:
 vpn: [Example Networks, 198.51.100.7, 203.0.113.0/24]
 ```
 
+## The network map
+
+Nothing here keeps a list of which device is on which switch port that the app can read: the Netgear
+Plus switches have no MAC address table in their web pages, and no SNMP. So the map is worked out from
+what the checks already see, most certain first:
+
+1. **Links you set** under `links:` in `config.yaml` (each end is `Device` or `Device:port`).
+2. **Wi-Fi**: each AirPort's list of its clients, matched to your devices by address or name. A car that
+   is away is shown by the access point it last joined.
+3. **Traffic**: the two ends of a cable see the same traffic, in and out swapped. A day of port counters
+   on the switches, AirPorts, firewall and NAS is compared; the ends must agree to within 20% and rise
+   and fall together. Ports carrying nothing but the broadcasts every port sees are never joined, as
+   those look alike everywhere.
+4. **Port descriptions** on a switch that name a device, such as `Firewall`.
+5. **The firewall's traffic log**, for which of its networks a device is on. Such a device is drawn on
+   that network with *port not known*.
+
+Anything still unplaced floats at the bottom; give it a line under `links:`. Switch ports with
+something unknown on them are shown by their description. Traffic is shown as ↓ (away from the
+internet) and ↑ (towards it), measured at the end nearer the internet where it can be, and never more
+than the link's speed; *full speed* means the link was saturated. A link is drawn wider the more it
+carries and turns amber above 70% of its speed. The tree is worked out again every ten minutes.
+
+```yaml
+links:
+  - {from: "OCW switch:Port 1", to: Imou Knight}
+  - {from: OCHswitch, to: Maxify}
+```
+
 ## Running as a service on Linux
 
 `deploy/` has a systemd unit, so the app starts at boot and restarts if it stops. The code goes in
@@ -316,7 +409,8 @@ are counted per real address and the session cookie is marked HTTPS-only. Set
 ## Security
 
 The Admin page always needs the login. The dashboard and logs don't, unless you set
-`server.require_login: true`; do that before changing `server.host` to share it on your LAN. The
+`server.require_login: true`; do that before changing `server.host` to share it on your LAN.
+The same goes for the Home page's photos: without it, anyone who can open the page can see them. The
 app speaks plain HTTP, so on a LAN the password crosses the network unencrypted unless Caddy (above)
 is in front.
 `.env`, `auth.json` and `config.yaml` are git-ignored.

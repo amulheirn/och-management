@@ -214,6 +214,48 @@ class ConfigEditor:
             self.set_site("Home network")
         self.doc["site"]["latitude"], self.doc["site"]["longitude"] = latitude, longitude
 
+    def set_weather(self, on: Any) -> None:
+        """Whether the home page looks the forecast up online. On unless switched off."""
+        if on in (None, ""):
+            return
+        if on is True or str(on).lower() in ("true", "on", "1", "yes"):
+            (self.doc.get("site") or {}).pop("weather", None)
+            return
+        if not self.doc.get("site"):
+            self.set_site("Home network")
+        self.doc["site"]["weather"] = False
+
+    # --- home page photos ---
+
+    def slideshow(self) -> Dict[str, Any]:
+        entry = self.doc.get("slideshow") or {}
+        return {"folder": str(entry.get("folder") or ""), "every": int(entry.get("every") or 3600)}
+
+    def set_slideshow(self, folder: Any, every: Any) -> None:
+        """The folder of photos for the home page; blank to have none."""
+        folder = _text(folder, "the folder").strip()
+        if not folder:
+            self.doc.pop("slideshow", None)
+            return
+        if len(folder) > 500:
+            raise ConfigError("the folder's path is too long")
+        found = self.path.resolve().parent / Path(folder).expanduser()
+        if not found.is_dir():
+            raise ConfigError(f"can't find the folder {found} on this computer. If it's on the NAS, is the share mounted?")
+        try:
+            every = int(every or 3600)
+        except (TypeError, ValueError):
+            raise ConfigError("choose how often the photo changes") from None
+        entry = {"folder": folder, "every": every}
+        if "slideshow" in self.doc:
+            self.doc["slideshow"].update(entry)
+        elif hasattr(self.doc, "insert"):
+            # Just after site:, where it's easy to find.
+            keys = list(self.doc)
+            self.doc.insert(keys.index("site") + 1 if "site" in keys else 0, "slideshow", entry)
+        else:
+            self.doc["slideshow"] = entry
+
     # --- devices ---
 
     def devices(self) -> List[Dict[str, Any]]:
