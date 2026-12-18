@@ -209,6 +209,7 @@ class ConfigEditor:
                 "netgear": "netgear" in checks, "webos": "webos" in checks, "cloud": "cloud" in checks, "netgear_credential": (checks.get("netgear") or {}).get("credential"),
                 "wifi": None if "wifi" not in checks else {k: str((checks.get("wifi") or {}).get(k) or "") for k in ("mac", "ap", "there", "elsewhere")},
                 "vendor": device.get("vendor", "auto"), "card": [dict(i) for i in device.get("card") or []],
+                "link": str(device.get("link") or ""),
                 "airport": None if "airport" not in checks else str((airport or {}).get("name", device.get("name"))),
                 "snmp": None if "snmp" not in checks else {
                     "credential": snmp.get("credential"), "port": snmp.get("port"),
@@ -241,6 +242,9 @@ class ConfigEditor:
         if "vendor" in data:
             vendor = _text(data["vendor"], "the vendor")
             _set(device, "vendor", None if vendor == "auto" else vendor)
+        if "link" in data:
+            link = _text(data["link"], "the web page link")
+            _set(device, "link", f"https://{link}" if link and "://" not in link else link)
         if "card" in data:
             card = [{_text(style, "the style"): _text(what, "the graph") for style, what in item.items()} for item in data["card"] or []]
             if card != [dict(i) for i in device.get("card") or []]:

@@ -142,7 +142,7 @@ function editDevice(d) {
   if (d?.wifi) { dev.wifi_mac.value = d.wifi.mac; dev.wifi_ap.value = d.wifi.ap; dev.wifi_there.value = d.wifi.there; dev.wifi_elsewhere.value = d.wifi.elsewhere; }
   dev.netgear_credential.replaceChildren(option("", "None"), ...config.credentials.filter(c => c.version === "web").map(c => option(c.name)));
   if (d) {
-    for (const field of ["name", "type", "host", "poll_interval", "vendor"]) dev.elements[field].value = d[field] ?? "";
+    for (const field of ["name", "type", "host", "poll_interval", "vendor", "link"]) dev.elements[field].value = d[field] ?? "";
     dev.ping.checked = d.ping;
     dev.snmp.checked = !!d.snmp;
     dev.airport.checked = d.airport != null;
@@ -165,7 +165,7 @@ function editDevice(d) {
   $("device-dialog").showModal();
 }
 const readDevice = () => ({
-  original: editing?.name, vendor: dev.vendor.value, sigenergy: dev.sigenergy.checked, netgear: dev.netgear.checked, netgear_credential: dev.netgear_credential.value,
+  original: editing?.name, vendor: dev.vendor.value, link: dev.link.value.trim(), sigenergy: dev.sigenergy.checked, netgear: dev.netgear.checked, netgear_credential: dev.netgear_credential.value,
   card: [...$("card-rows").children].map(row => row.read()),
   name: dev.elements.name.value, type: dev.type.value, host: dev.host.value,
   poll_interval: dev.poll_interval.value ? Number(dev.poll_interval.value) : null, ping: dev.ping.checked,

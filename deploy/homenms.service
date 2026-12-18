@@ -1,0 +1,44 @@
+# systemd unit for Home NMS. Install with:
+#   sudo install -m 644 deploy/homenms.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now homenms
+#
+# The code lives in /opt/homenms, owned by root, so the service can't change it.
+# config.yaml, .env, auth.json, site-logo and the database live in /var/lib/homenms,
+# the homenms user's home, which only that user can read.
+
+[Unit]
+Description=Home NMS network dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=homenms
+Group=homenms
+WorkingDirectory=/opt/homenms
+ExecStart=/opt/homenms/.venv/bin/python -m homenms --config /var/lib/homenms/config.yaml
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RestartSec=10
+StateDirectory=homenms
+StateDirectoryMode=0700
+UMask=0077
+
+# The app needs only the network, ping, ssh and its own folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+
+# Uncomment to receive syslog on port 514 rather than 5514.
+#AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

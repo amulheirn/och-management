@@ -578,6 +578,11 @@ def test_website_check(tmp_path):
                 self.send_response(302)
                 self.send_header("Location", "https://login.example.com/start")
                 self.end_headers()
+            elif self.path == "/challenged":
+                self.send_response(403)
+                self.send_header("cf-mitigated", "challenge")
+                self.send_header("Server", "cloudflare")
+                self.end_headers()
             elif self.path == "/i.svg":
                 body = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
                 self.send_response(200)
@@ -613,7 +618,11 @@ def test_website_check(tmp_path):
         assert moved.ok and moved.facts["Sends you to"] == "login.example.com/start"
         strict = check("strict", url=f"{base}/moved", expect=200)
         assert not strict.ok and "not 200" in strict.error
-        assert not check("missing", url=f"{base}/gone").ok
+        missing = check("missing", url=f"{base}/gone")
+        assert not missing.ok and missing.facts["Answer"] == "404 Not Found"  # what it said is kept
+        challenged = check("challenged", url=f"{base}/challenged")
+        assert not challenged.ok and challenged.error == "stopped by Cloudflare's bot check"
+        assert challenged.facts["Server"] == "cloudflare" and "Blocked by" in challenged.facts
     finally:
         server.shutdown()
     icons = Icons(tmp_path / "t.db")
@@ -679,3 +688,23 @@ def test_admin_edits_websites_and_car(tmp_path):
     editor = ConfigEditor(path)
     editor.delete_website("Blog")
     assert [d.name for d in editor.save().devices] == ["Garage", "Car"]
+
+
+def test_device_web_page_link(tmp_path):
+    from homenms.configfile import ConfigEditor
+    from homenms.poller import DevicePoller
+    path = write(tmp_path, "devices:\n  - {name: NAS, host: 192.0.2.1, link: 'https://192.0.2.1:5001/'}\n  - {name: R, host: 192.0.2.2}\n")
+    config = load_config(path)
+    assert config.devices[0].link == "https://192.0.2.1:5001/" and config.devices[1].link is None
+    assert DevicePoller(config.devices[0], config).state["link"] == "https://192.0.2.1:5001/"
+    for bad in ("javascript:alert(1)", "ftp://192.0.2.1/", "https://"):  # only web pages can be linked to
+        with pytest.raises(ConfigError, match="web page link"):
+            load_config(write(tmp_path, f"devices:\n  - {{name: N, host: 192.0.2.1, link: '{bad}'}}\n"))
+    path = write(tmp_path, "devices:\n  - {name: R, host: 192.0.2.2}\n")
+    editor = ConfigEditor(path)
+    editor.set_device({"original": "R", "name": "R", "type": "other", "host": "192.0.2.2", "ping": True, "link": "192.0.2.2:8443"}, create=False)
+    assert editor.save().devices[0].link == "https://192.0.2.2:8443"  # https:// added, as for websites
+    editor = ConfigEditor(path)
+    assert editor.devices()[0]["link"] == "https://192.0.2.2:8443"
+    editor.set_device({"original": "R", "name": "R", "type": "other", "host": "192.0.2.2", "ping": True, "link": ""}, create=False)
+    assert editor.save().devices[0].link is None and "link" not in path.read_text()

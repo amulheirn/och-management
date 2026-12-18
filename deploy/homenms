@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs a Home NMS command as the service's user, against the installed config. For example:
+#   homenms check            homenms check Printer
+#   homenms set-password     homenms pair-tv 192.0.2.20
+# Install with:  sudo install -m 755 deploy/homenms /usr/local/bin/homenms
+case "${1:-}" in
+  ""|serve) echo "usage: homenms check [device] | set-password | pair-tv <address>" >&2
+            echo "The dashboard itself runs as a service: sudo systemctl status homenms" >&2
+            exit 2 ;;
+esac
+cd /opt/homenms || exit 1
+exec sudo -H -u homenms /opt/homenms/.venv/bin/python -m homenms --config /var/lib/homenms/config.yaml "$@"

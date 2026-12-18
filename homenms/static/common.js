@@ -17,6 +17,14 @@ function svg(tag, attrs = {}, text) {
   if (text != null) node.textContent = text;
   return node;
 }
+// A link to a device's own web page, which opens in a new tab. Only http and https addresses (the config allows no others).
+function deviceLink(d) {
+  if (!/^https?:\/\//i.test(d.link || "")) return null;
+  const icon = svg("svg", { viewBox: "0 0 16 16", width: 14, height: 14, "aria-hidden": "true" });
+  icon.append(svg("path", { d: "M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" }));
+  return el("a", { className: "devlink", href: d.link, target: "_blank", rel: "noopener noreferrer", title: `Open ${d.name}'s web page`,
+    "aria-label": `Open ${d.name}'s web page`, onclick: event => event.stopPropagation() }, icon);
+}
 async function api(path, params = {}, signal) {
   const query = new URLSearchParams();
   for (const [k, v] of Object.entries(params))

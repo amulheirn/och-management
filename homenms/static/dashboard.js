@@ -31,7 +31,7 @@ async function renderCard(d, now, bucket) {
   if (card.poll === d.last_poll) return;
   card.poll = d.last_poll;
   card.title.replaceChildren(
-    el("div", { className: "who" }, vendorIcon(d.vendor), el("div", {}, el("button", { className: "name" }, d.name),
+    el("div", { className: "who" }, vendorIcon(d.vendor), el("div", {}, el("button", { className: "name" }, d.name), deviceLink(d),
       el("div", { className: "muted" }, TYPES[d.type]))),
     badge(d.status));
   const { body, fill } = cardBody(d);
@@ -164,22 +164,24 @@ const GROUPS = [
 function renderGroup(group, members) {
   const tile = getTile(group.id, group.rank, { like: [...(group.like || []), ...members.map(d => `device/${d.name}`)] });
   const about = d => d.status === "down" ? null : group.about(d);
-  const key = JSON.stringify(members.map(d => [d.name, d.status, d.vendor, about(d), group.full && d.last_poll]));
+  const key = JSON.stringify(members.map(d => [d.name, d.status, d.vendor, d.link, about(d), group.full && d.last_poll]));
   if (tile.poll === key) return;
   tile.poll = key;
   const up = members.filter(d => d.status === "up").length, off = members.filter(d => d.status === "off").length;
   tile.title.replaceChildren(el("div", {}, el("div", { className: "name", style: { cursor: "default" } }, group.title),
     el("div", { className: "muted" }, [`${up} of ${members.length - off} up`, off && `${off} off`, group.extra && group.extra(members)].filter(Boolean).join(" · "))));
   const wordmarks = members.some(d => isWordmark(d.vendor)) ? " wordmarks" : "";
-  const row = d => el("button", { onclick: () => openDetail(d.name) }, el("span", { className: "mark" }, vendorIcon(d.vendor)),
-    el("div", { className: "about" }, el("div", {}, d.name), about(d) ? el("div", { className: "muted" }, about(d)) : null), badge(d.status));
+  const links = members.some(d => d.link);  // then rows without one keep the space, so the badges line up
+  const row = d => el("div", { className: "row" }, el("button", { onclick: () => openDetail(d.name) }, el("span", { className: "mark" }, vendorIcon(d.vendor)),
+    el("div", { className: "about" }, el("div", {}, d.name), about(d) ? el("div", { className: "muted" }, about(d)) : null), badge(d.status)),
+    deviceLink(d) || (links ? el("span", { className: "devlink" }) : null));
   if (!group.full) {
     tile.body.replaceChildren(el("div", { className: `members${wordmarks}` }, ...members.map(row)));
     return;
   }
   const cards = members.map(d => ({ d, ...cardBody(d, { said: group.said }) }));
   tile.body.replaceChildren(el("div", { className: `members cards peek${wordmarks}` }, ...cards.map(({ d, body }) =>
-    el("div", { className: "member" }, Object.assign(row(d), { className: "peek" }), ...body))));
+    el("div", { className: "member" }, Object.assign(row(d), { className: "row peek" }), ...body))));
   tile.node.classList.add("peeks");
   cards.forEach(c => c.fill());
 }
@@ -223,6 +225,9 @@ async function renderDetail(force) {
   const generation = ++detail.generation;
   $("detail-title").textContent = d.name;
   $("detail-edit").href = `/admin?${new URLSearchParams({ edit: d.name })}`;
+  const page = deviceLink(d);
+  $("detail-open").hidden = !page;
+  if (page) $("detail-open").href = page.href;
   $("detail-status").replaceChildren(badge(d.status));
   $("detail-alerts").replaceChildren(...[alertList(d)].filter(Boolean));
   $("detail-clients").replaceChildren(...[clientTable(d.status === "down" ? null : d.clients)].filter(Boolean));

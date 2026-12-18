@@ -32,7 +32,7 @@ function row(d) {
 function details(d) {
   const box = el("div", { className: "more" });
   const failed = d.checks.find(c => !c.ok);
-  const facts = [["Problem", failed?.error], ...["Answer", "Sends you to", "Certificate", "Server"].map(k => [k, d.facts[k]]),
+  const facts = [["Problem", failed?.error], ...["Answer", "Blocked by", "Sends you to", "Certificate", "Server"].map(k => [k, d.facts[k]]),
     ["Last checked", d.last_poll ? ago(Date.now() / 1000 - d.last_poll) : "never"], ["Checked every", `${d.poll_interval}s`]].filter(([, v]) => v);
   const ranges = el("div", { className: "segmented", role: "group", "aria-label": "Time range" }, ...RANGES.map(([hours, label]) =>
     el("button", { "aria-pressed": String(hours === open.hours), onclick: () => { open.hours = hours; render(); } }, label)));

@@ -137,8 +137,12 @@ class HttpCollector(Collector):
             result.facts["Server"] = headers["server"][:60]
         wanted = int(self.expect) if self.expect else None
         if (wanted and status != wanted) or (not wanted and status >= 400):
-            return CheckResult(ok=False, error=f"answered {result.facts['Answer']}" + (f", not {wanted}" if wanted else ""),
-                               metrics=result.metrics)
+            error = f"answered {result.facts['Answer']}" + (f", not {wanted}" if wanted else "")
+            if headers.get("cf-mitigated", "").lower() == "challenge":
+                # Cloudflare wants to run a script first: a browser passes, a check like this one can't.
+                error = "stopped by Cloudflare's bot check"
+                result.facts["Blocked by"] = "Cloudflare bot check (allow this check in Cloudflare)"
+            return CheckResult(ok=False, error=error, metrics=result.metrics, facts=result.facts)
         if cert and cert.get("notAfter"):
             ends = dt.datetime.utcfromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]))
             days = (ends - dt.datetime.utcnow()).days

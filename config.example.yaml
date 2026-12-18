@@ -107,6 +107,7 @@ devices:
   #     ping: {}
   #     snmp: {credential: home_v3}
   #   # vendor: synology         # icon: auto (default), none, or a name
+  #   # link: https://192.168.1.40:5001   # its own web page, opened from a link icon on its card
   #   card:                      # what the dashboard card shows, in order (default: the usual)
   #     - graph: if.eth0         # graph | bar | number
   #     - graph: cpu

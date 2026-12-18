@@ -1,0 +1,23 @@
+# Caddy in front of Home NMS, for HTTPS on your LAN. Copy to /etc/caddy/Caddyfile and
+# keep server.host at 127.0.0.1 in config.yaml, so the app can only be reached through Caddy.
+# Pick one of the two sites below; the name must resolve to this machine on your LAN.
+
+# A: Caddy's own certificate authority. Works with any name, but each phone, tablet and
+#    computer that opens the dashboard must trust Caddy's root certificate once
+#    (sudo caddy trust on this machine; elsewhere, install
+#    /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
+nms.lan {
+	tls internal
+	reverse_proxy 127.0.0.1:8080
+}
+
+# B: a name in a domain you own, with a Let's Encrypt certificate every device already trusts.
+#    Uses a DNS challenge, so nothing is opened on your router, but needs a Caddy built with
+#    your DNS provider's module (for example caddy-dns/cloudflare) and an API token that can
+#    only edit that zone's DNS.
+# nms.home.example.com {
+# 	tls {
+# 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+# 	}
+# 	reverse_proxy 127.0.0.1:8080
+# }

@@ -62,6 +62,11 @@ This software is offered under GPL-3.0-or-later terms.  Use at your own risk - t
   each device's card shows; manage SNMP credentials. Create the login first with
   `.venv/bin/python -m homenms set-password`; the same command changes it later.
 
+A device can have a **web page**, set on the Admin page or as `link:` in `config.yaml`: usually
+its own settings page, such as `https://192.168.10.40:5001` for a Synology. Its card then shows a
+small link icon by its name, and its details an Open web page button; both open the page in a new
+tab. Only `http://` and `https://` addresses are accepted, and `https://` is added if you leave it off.
+
 The Admin page edits `config.yaml`, keeping your comments, and leaves the previous version in
 `config.yaml.bak`. Passwords go to `.env` and are never shown again.
 
@@ -234,11 +239,78 @@ company names, addresses or ranges in `config.yaml`:
 vpn: [Example Networks, 198.51.100.7, 203.0.113.0/24]
 ```
 
+## Running as a service on Linux
+
+`deploy/` has a systemd unit, so the app starts at boot and restarts if it stops. The code goes in
+`/opt/homenms`, owned by root; your settings and the database go in `/var/lib/homenms`, which only
+the `homenms` user can read. Any distribution with systemd and Python 3.9 or later will do.
+
+```sh
+sudo apt install python3-venv iputils-ping openssh-client sqlite3     # or your distribution's equivalents
+
+# A user for the service; its home holds config.yaml, .env, auth.json and the database
+sudo useradd --system --create-home --home-dir /var/lib/homenms --shell /usr/sbin/nologin homenms
+sudo chmod 700 /var/lib/homenms
+
+# The code (run these in a copy of this folder)
+sudo mkdir -p /opt/homenms
+sudo cp -r homenms requirements.txt README.md COPYING deploy /opt/homenms/
+sudo python3 -m venv /opt/homenms/.venv
+sudo /opt/homenms/.venv/bin/pip install -r /opt/homenms/requirements.txt
+
+# Your settings: copy them from the old machine, or start from config.example.yaml and .env.example
+sudo install -o homenms -g homenms -m 600 config.yaml .env /var/lib/homenms/
+
+# A `homenms` command that runs as the service's user, then a first check
+sudo install -m 755 deploy/homenms /usr/local/bin/homenms
+homenms set-password
+homenms check
+
+# Start it now and at every boot
+sudo install -m 644 deploy/homenms.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now homenms
+```
+
+Day to day: `systemctl status homenms`, `journalctl -u homenms -f` for its own messages, and
+`sudo systemctl restart homenms` after editing `/var/lib/homenms/config.yaml` by hand (with
+`sudoedit`, which keeps the file's owner). To update, copy the new `homenms` folder into
+`/opt/homenms`, run the `pip install` line again, and restart.
+
+**Moving from another machine.** Copy `config.yaml`, `.env`, `auth.json` and `site-logo` (if you
+set a logo) into `/var/lib/homenms` as above, owned by `homenms` with mode 600. Bring the history
+with `sqlite3 homenms.db ".backup homenms-copy.db"` on the old machine, then install the copy as
+`/var/lib/homenms/homenms.db` with the service stopped. Then point the devices at the new address:
+the syslog targets on the firewall and the NAS, and the firewall's list of hosts allowed to use
+SNMP. If the new machine runs a firewall, let in syslog (5514/udp), the dashboard (8080/tcp, or
+80 and 443 with Caddy), and the Netgear switches' replies (63321/udp).
+
+**If pings fail** with "Operation not permitted": the service can't gain privileges, so `ping`
+relies on the kernel allowing unprivileged pings, which most distributions do. `sysctl
+net.ipv4.ping_group_range` should print `0 2147483647`; if not, put
+`net.ipv4.ping_group_range = 0 2147483647` in `/etc/sysctl.d/60-ping.conf` and run `sudo sysctl --system`.
+
+**Logs over ssh** use the `homenms` user's keys and known hosts, in `/var/lib/homenms/.ssh`. Connect
+once by hand as that user (`sudo -u homenms ssh user@server`) to accept the server's key.
+
+### HTTPS with Caddy (optional)
+
+The app speaks plain HTTP. That's fine if you only use it on the machine it runs on. If you open
+it from other devices, Caddy in front gives it HTTPS, so the admin password and session cookie
+aren't readable on your network. Keep `server.host: 127.0.0.1`, so the app can only be reached
+through Caddy, and start from `deploy/Caddyfile`. It shows two ways to get a certificate: Caddy's
+own (each device must trust it once), or a real one for a name in a domain you own.
+
+The app already trusts the forwarded headers Caddy sends from the same machine, so failed logins
+are counted per real address and the session cookie is marked HTTPS-only. Set
+`server.require_login: true` too if the dashboard and logs should also need the login.
+
 ## Security
 
 The Admin page always needs the login. The dashboard and logs don't, unless you set
 `server.require_login: true`; do that before changing `server.host` to share it on your LAN. The
-app speaks plain HTTP, so on a LAN the password crosses the network unencrypted.
+app speaks plain HTTP, so on a LAN the password crosses the network unencrypted unless Caddy (above)
+is in front.
 `.env`, `auth.json` and `config.yaml` are git-ignored.
 SNMP v2c and syslog are unencrypted, so keep them on your LAN.
 

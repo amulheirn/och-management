@@ -4,7 +4,7 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Optional
 
 import yaml
 
@@ -32,6 +32,7 @@ class Device:
     vendor: str = "auto"     # auto | none | one of VENDORS
     card: List[Dict[str, str]] = field(default_factory=list)  # what the dashboard card shows; empty for the usual
     sleeps: bool = False     # often switched off (a photo printer): not answering means off, not a fault
+    link: Optional[str] = None  # the device's own web page, opened from its card
 
 
 @dataclass
@@ -168,6 +169,17 @@ def website_host(url: str) -> str:
     return parts.hostname
 
 
+def _link(value: Any, name: Any) -> Optional[str]:
+    """A device's web page: an http or https address, so the dashboard never links to anything else."""
+    if value in (None, ""):
+        return None
+    try:
+        website_host(str(value))
+    except ConfigError as exc:
+        raise ConfigError(f"{name}: the web page link {exc}") from None
+    return str(value)
+
+
 def _websites(entries: Any, devices: List[Device], default_interval: int) -> List[Device]:
     """Web pages to check, listed under websites: in the config. They are devices of type website."""
     if not isinstance(entries or [], list):
@@ -246,7 +258,7 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
             name=str(name), host=str(host), type=kind, checks=checks,
             poll_interval=_interval(entry.get("poll_interval", default_interval), name),
             thresholds={**DEFAULT_THRESHOLDS, **(entry.get("thresholds") or {})},
-            vendor=vendor, card=card, sleeps=bool(entry.get("sleeps", False)),
+            vendor=vendor, card=card, sleeps=bool(entry.get("sleeps", False)), link=_link(entry.get("link"), name),
         ))
         if "wifi" in checks and not MAC.match(str((checks["wifi"] or {}).get("mac", ""))):
             raise ConfigError(f"{name}: the wifi check needs the device's mac address, like 00:00:5e:00:53:01")

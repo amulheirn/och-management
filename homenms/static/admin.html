@@ -37,7 +37,9 @@
       <label>Address <input name="host" required placeholder="192.168.10.20"></label>
       <label>Check every (seconds) <input name="poll_interval" type="number" min="5" placeholder="default"></label>
       <label>Vendor icon <select name="vendor"><option value="auto">Automatic</option><option value="none">None</option><option value="apple">Apple</option><option value="canon">Canon</option><option value="fiat">Fiat</option><option value="fortinet">Fortinet</option><option value="foscam">Foscam</option><option value="imou">Imou</option><option value="lg">LG</option><option value="netgear">Netgear</option><option value="sigenergy">Sigenergy</option><option value="synology">Synology</option><option value="xsense">X-Sense</option></select></label>
+      <label>Web page <input name="link" placeholder="https://192.168.10.20" spellcheck="false" autocomplete="off"></label>
     </div>
+    <p class="muted">Web page: the device's own settings page, if it has one. Its card gets a link icon that opens it.</p>
     <h3>Checks</h3>
     <label class="check"><input type="checkbox" name="ping" checked> Ping</label>
     <label class="check"><input type="checkbox" name="snmp"> SNMP</label>

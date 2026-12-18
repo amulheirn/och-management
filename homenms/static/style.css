@@ -161,7 +161,7 @@ a.name { color: inherit; text-decoration: none; } a.name:hover { text-decoration
 .members.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); column-gap: 28px; }
 .members.cards .member { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; min-width: 0; }
 .tile.min .members.cards .member { gap: 4px; padding-bottom: 8px; }
-.members.cards .member > button { border-top: 0; padding-bottom: 0; }
+.members.cards .member > .row { border-top: 0; } .members.cards .member > .row > button { padding-bottom: 0; }
 .members.cards .member { border-top: 1px solid var(--line); padding-top: 6px; }  /* a rule above each, whether side by side or stacked */
 .members.cards .inks { margin: 0; }
 .tools { display: flex; gap: 2px; margin: 0 -8px -6px; opacity: .45; transition: opacity .15s; }
@@ -173,8 +173,9 @@ a.name { color: inherit; text-decoration: none; } a.name:hover { text-decoration
 .tile.before::before, .tile.after::before { content: ""; position: absolute; top: 0; bottom: 0; left: -10px; width: 4px; border-radius: 2px; background: var(--in); }
 .tile.after::before { left: auto; right: -10px; }
 .members { display: flex; flex-direction: column; }
-.members .about { flex: 1; min-width: 0; overflow-wrap: anywhere; } .members .mark { flex: none; width: 18px; } .members .vendor { display: block; width: 18px; height: auto; } .members.wordmarks .mark { width: 50px; } .members .vendor.wordmark { width: auto; max-width: 50px; height: 16px; margin-top: 2px; } .members button { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: 9px 0; background: none; border: 0; border-top: 1px solid var(--line);
-  text-align: left; cursor: pointer; } .members button:first-child { border-top: 0; } .members button:hover .about > :first-child { text-decoration: underline; }
+.members .about { flex: 1; min-width: 0; overflow-wrap: anywhere; } .members .mark { flex: none; width: 18px; } .members .vendor { display: block; width: 18px; height: auto; } .members.wordmarks .mark { width: 50px; } .members .vendor.wordmark { width: auto; max-width: 50px; height: 16px; margin-top: 2px; } .members .row { display: flex; align-items: start; gap: 6px; border-top: 1px solid var(--line); } .members .row:first-child { border-top: 0; }
+.members .row > button { flex: 1; min-width: 0; display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: 9px 0; background: none; border: 0;
+  text-align: left; cursor: pointer; } .members .row > button:hover .about > :first-child { text-decoration: underline; } .members .row > .devlink { margin-top: 8px; }
 
 .ln.more { cursor: pointer; } .ln .raw { color: var(--muted); padding: 4px 0 8px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #lines .msg { white-space: pre-wrap; }
@@ -276,3 +277,9 @@ label .buttons { flex-wrap: nowrap; } label .buttons input { min-width: 0; flex:
 .parked .stats b { font-size: 22px; }
 @media (max-width: 480px) { nav { flex-wrap: wrap; } nav a, nav button { padding: 5px 8px; white-space: nowrap; } }
 @media (prefers-color-scheme: dark) { .car-pic.away { opacity: .6; } }
+
+/* A device's own web page: a small icon by its name */
+.devlink { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px;
+  margin-left: 4px; border-radius: 5px; color: var(--muted); vertical-align: -4px; }
+a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(--line); }
+.devlink svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

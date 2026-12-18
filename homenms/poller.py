@@ -50,6 +50,7 @@ class DevicePoller:
             "interfaces": [], "traffic_interface": None, "card": device.card, "clients": None,
             "vendor": None if device.vendor in ("auto", "none") else device.vendor,
             "url": (device.checks.get("http") or {}).get("url"),  # websites
+            "link": device.link,
         }
 
     async def _run(self, name: str) -> CheckResult:
@@ -71,7 +72,7 @@ class DevicePoller:
         alerts = [f"{n} check failed: {r.error}" for n, r in results.items() if not r.ok]
         alerts += [a.text for r in good for a in r.alerts]
         facts: Dict[str, str] = {}
-        for r in good:
+        for r in good or results.values():  # when all fail, what they saw (such as a web page's answer)
             facts.update(r.facts)
         off = any(r.asleep for r in good) or (not good and (self.device.type in SLEEPERS or self.device.sleeps))
         if off:
