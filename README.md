@@ -1,6 +1,7 @@
 # Home NMS
 
 Polls devices on your home network, tails their logs, and shows it all on one dashboard.
+[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)]
 
 ## Setup
 
