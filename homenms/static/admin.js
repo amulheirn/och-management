@@ -19,6 +19,8 @@ function render(data) {
   for (const field of ["latitude", "longitude"]) $("location-form").elements[field].value = data.site[field] ?? "";
   $("location-form").elements.weather.checked = data.site.weather;
   showSlideshow(data.slideshow);
+  showSystem(data.system);
+  showCloudflare(data.cloudflare);
   const checks = d => [d.ping && "ping", d.snmp && `SNMP (${d.snmp.credential})`, d.airport != null && "AirPort", d.sigenergy && "Sigenergy", d.netgear && "Netgear", d.fritzbox && "FRITZ!Box", d.webos && "LG TV", d.cloud && "Cloud link", d.wifi && "Wi-Fi presence",
     d.logs.length && `${d.logs.length} log${d.logs.length > 1 ? "s" : ""}`].filter(Boolean).join(", ");
   // Shown in name order (the config file keeps its own order, which the dashboard starts from).
@@ -332,6 +334,70 @@ place.addEventListener("submit", async event => {
     render(await call("PUT", "/api/admin/site/location", { latitude, longitude, weather: place.elements.weather.checked }));
     say("message", latitude ? "Saved the place. Pages set to Auto turn dark at sunset there." : "Saved, with no place: Auto follows each device's own setting, and the Home page has no weather.", "ok");
     window.dispatchEvent(new Event("homenms-sun"));
+  } catch (error) { say("message", error.message); }
+});
+// --- Cloudflare ---
+const cloudflare = $("cloudflare-form");
+$("cloudflare-mark").replaceChildren(vendorIcon("cloudflare"));
+function showCloudflare(c) {
+  if (document.activeElement?.form !== cloudflare) {  // don't overwrite what's being typed
+    cloudflare.elements.domains.value = c.domains.join("\n");
+    cloudflare.elements.email.value = c.email;
+    cloudflare.elements.token.value = "";
+  }
+  cloudflare.elements.token.placeholder = c.token ? "saved: paste a new one to change it" : "paste the token";
+  $("cloudflare-read").hidden = $("cloudflare-off").hidden = !c.enabled;
+  $("cloudflare-status").replaceChildren(...c.status.map(s => el("li", { className: s.error ? "bad" : s.updated ? "good" : "muted" },
+    s.error ? `⚠ ${s.domain}: ${s.error}` : s.updated
+      ? `✓ ${s.domain}: ${Math.round(s.requests).toLocaleString()} requests and ${Math.round(s.visits).toLocaleString()} visits in the last 24 hours`
+      : `${s.domain}: not read yet`)));
+}
+async function cloudflareSend(method, path, body, busy, done) {
+  const buttons = [...cloudflare.querySelectorAll("button")];
+  buttons.forEach(b => { b.disabled = true; });
+  say("message", busy, "ok");
+  try {
+    const data = await call(method, path, body);
+    render(data);
+    const failed = data.cloudflare.status.filter(s => s.error).length;
+    say("message", failed ? `${done} Cloudflare said no for ${failed === data.cloudflare.status.length ? "every domain" : "some domains"}: see below.` : done, failed ? undefined : "ok");
+  } catch (error) { say("message", error.message); }
+  finally { buttons.forEach(b => { b.disabled = false; }); }
+}
+cloudflare.addEventListener("submit", event => {
+  event.preventDefault();
+  cloudflareSend("PUT", "/api/admin/cloudflare", { domains: cloudflare.elements.domains.value, token: cloudflare.elements.token.value.trim(),
+    email: cloudflare.elements.email.value.trim() }, "Saved. Reading from Cloudflare…", "Saved.");
+});
+$("cloudflare-read").addEventListener("click", () => cloudflareSend("POST", "/api/admin/cloudflare/read", undefined, "Reading from Cloudflare…", "Read."));
+$("cloudflare-off").addEventListener("click", () => {
+  if (confirm("Stop reading figures from Cloudflare? The token is removed from .env; the figures read so far are kept."))
+    cloudflareSend("PUT", "/api/admin/cloudflare", { enabled: false }, "Turning off…", "Cloudflare is off.");
+});
+
+// --- this server ---
+const system = $("system-form");
+const LIMITS = ["cpu", "memory", "disk", "temperature", "traffic"];
+function showSystem(s) {
+  system.elements.enabled.checked = s.enabled;
+  system.elements.name.value = s.name;
+  system.elements.name.placeholder = s.called || "its own name";
+  system.elements.journal.value = ["all", "off"].includes(s.journal) ? s.journal : "homenms";
+  for (const key of LIMITS) system.elements[key].value = s.limits[key] ?? "";
+  system.elements.alarm.checked = s.alarm;
+  systemFields();
+}
+function systemFields() {
+  for (const node of system.querySelectorAll(".fields, h3, .check:not(:first-child)")) node.hidden = !system.elements.enabled.checked;
+}
+system.addEventListener("change", systemFields);
+system.addEventListener("submit", async event => {
+  event.preventDefault();
+  const data = { enabled: system.elements.enabled.checked, name: system.elements.name.value.trim(), journal: system.elements.journal.value,
+    alarm: system.elements.alarm.checked, limits: Object.fromEntries(LIMITS.map(key => [key, system.elements[key].value === "" ? null : Number(system.elements[key].value)])) };
+  try {
+    render(await call("PUT", "/api/admin/system", data));
+    say("message", data.enabled ? "Saved. The Server page uses the new limits from its next reading." : "Saved: this computer isn't watched now.", "ok");
   } catch (error) { say("message", error.message); }
 });
 // --- home page photos ---

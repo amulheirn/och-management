@@ -67,6 +67,9 @@ This software is offered under GPL-3.0-or-later terms.  Use at your own risk - t
   log. Click a band (or an interface) for its hosts, applications and history, and a log line to see
   it as it was sent. A band is as wide at each end as what that side sent, and takes the colour of
   the side that sent more. Interfaces that are down are left out unless they carried traffic.
+- **Server**: the computer this app runs on (a Raspberry Pi, say): CPU, memory, temperature, network
+  traffic and disks now and over time, its system log, and alerts when a reading goes over a limit you
+  set. See *The Server page* below.
 - **Admin**: name the site and give it a logo; add, edit, rename, test and delete devices; choose what
   each device's card shows; manage SNMP credentials. Create the login first with
   `.venv/bin/python -m homenms set-password`; the same command changes it later.
@@ -298,6 +301,46 @@ websites:
   - {name: Internal app, url: "https://app.example.com/", expect: 200, poll_interval: 120}
 ```
 
+## Cloudflare (visitor figures for your domains)
+
+If your sites are behind Cloudflare, the Websites page can show each domain's visitors under the Cloudflare
+logo, as Cloudflare counts them. For the last 24 hours it shows:
+
+- requests, visits and data sent
+- how much came from Cloudflare's cache, and server errors
+- the most viewed pages, countries, answers (200 OK, 404 Not found...)
+- security events: what Cloudflare's protection blocked or challenged, with the latest few
+
+There's also a graph of requests and visits per hour over 24 hours, 7 or 30 days. The figures are per domain
+(`example.com` covers `www.example.com`, `forum.example.com` and the rest), so they are shown apart from the
+list of sites. The app reads them every 5 minutes, read-only, and keeps each hour's figures with the rest of
+the history. When first set up it fetches the past month too.
+
+To set it up, make an API token in Cloudflare:
+
+1. Open *My Profile → API Tokens*, choose *Create Token*, then *Create Custom Token*.
+2. Give it two permissions: **Zone · Analytics · Read** and **Zone · Zone · Read**.
+3. Under *Zone Resources*, include your domains.
+
+Then, under *Cloudflare* on the Admin page, list the domains and paste the token. *Save and read* tries it
+straight away and says, for each domain, what it read or what Cloudflare said. Usually that's a permission
+the token is missing.
+
+The older Global API Key works too, with the account's email address, but it can change anything in the
+account, so a token is safer. Either is kept in `.env`. In `config.yaml`:
+
+```yaml
+cloudflare:
+  token: ${NMS_CLOUDFLARE_TOKEN}
+  domains: [example.com, example.org]
+  # email: you@example.com    # only with a Global API Key instead of a token
+```
+
+Without Zone · Zone · Read, give each domain's zone ID instead (from its Overview page in Cloudflare):
+`domains: [{name: example.com, zone: 0123456789abcdef0123456789abcdef}]`. The token is sent only to
+Cloudflare's API, and is never shown or logged. Cloudflare estimates its figures from a sample when a site
+is busy. Free plans keep a month of them.
+
 ## If an address changes
 
 Devices are found by the `host` you enter, so give each one a fixed address with a DHCP reservation,
@@ -419,6 +462,40 @@ links:
   - {from: "OCW switch:Port 1", to: Imou Knight}
   - {from: OCHswitch, to: Maxify}
 ```
+
+## The Server page
+
+`/server` watches the computer the app runs on, every 30 seconds: how busy the CPU is (with the load
+average), memory and swap in use, the temperature, traffic on each network card, and how full each disk
+is, network shares included. A share that stops answering (the NAS asleep, say) is marked *not
+answering* rather than holding the page up, and isn't asked again until it answers. On a Raspberry Pi
+the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest.
+
+Below them is the **system log** (`journalctl`), as on the Nerd Zone's log tiles: search it, pick the
+levels to show, and it follows new lines as they come. Without systemd (on a Mac, say) it shows this
+app's own messages instead. The service unit in `deploy/` puts the app in the `systemd-journal` group so
+it can read the log: after updating, install the unit again (`sudo install -m 644
+deploy/homenms.service /etc/systemd/system/`, `sudo systemctl daemon-reload`, `sudo systemctl restart
+homenms`).
+
+**Alerts.** Set limits under *This server* on the Admin page: CPU, memory and disk in percent,
+temperature in °C, and network traffic in Mbit/s (either way). Leave one blank for no alert. Over a
+limit, the reading turns red on the Server page and the computer's card in the Nerd Zone, and (unless
+you untick it) the Home page's alarm says so. CPU and traffic are averages over 30 seconds, so a
+moment's burst won't set them off. A Pi slows itself down at 80 °C, so 75 makes a useful warning.
+
+The same in `config.yaml` (every key is optional):
+
+```yaml
+system:
+  name: Raspberry Pi      # its own name by default
+  limits: {cpu: 90, memory: 90, disk: 90, temperature: 75, traffic: null}   # null: no alert
+  alarm: true             # false: leave it off the Home page's alarm
+  journal: true           # false: no log; or one unit's messages, such as homenms
+```
+
+`system: false` turns the page off. The computer doesn't appear on the network map, as it's
+already somewhere on it as itself.
 
 ## Running as a service on Linux
 

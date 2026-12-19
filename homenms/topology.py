@@ -139,7 +139,7 @@ class Topology:
 
     def build(self, states: List[Dict[str, Any]], manual: List[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:
         now = time.time() if now is None else now
-        states = [s for s in states if s["type"] != "website"]
+        states = [s for s in states if s["type"] != "website" and not s.get("builtin")]  # this computer has its own page
         kinds = {s["name"]: s["type"] for s in states}
         ifaces = {s["name"]: {i["name"]: i for i in s.get("interfaces") or []} for s in states}
         ports = {name: [n for n, i in found.items() if i.get("state") == "up" and not NOT_A_PORT.match(n)

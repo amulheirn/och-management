@@ -360,7 +360,7 @@ async function refreshTalkers() {
 async function refreshLogs() {
   try {
     logSources = await api("/api/logs/sources");
-    const sources = logSources.filter(s => !s.traffic);  // those have their own page
+    const sources = logSources.filter(s => !s.traffic && s.page !== "server");  // those have their own pages
     removeTiles("log/", sources.map(s => `log/${s.id}`));
     await Promise.all(sources.map(async source => {
       const tile = getTile(`log/${source.id}`, 2, { width: 2, most: 4, open: () => openViewer(tile.source) });

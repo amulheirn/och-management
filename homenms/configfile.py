@@ -13,7 +13,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from .auth import write_private
-from .config import Config, ConfigError, parse_config, read_env_file
+from .config import SYSTEM_DEFAULTS, SYSTEM_LIMITS, Config, ConfigError, parse_config, read_env_file
 from .poller import validate
 
 SECRETS = {"1": ("community",), "2c": ("community",), "3": ("auth_key", "priv_key"), "web": ("password",)}
@@ -259,6 +259,54 @@ class ConfigEditor:
         else:
             self.doc["slideshow"] = entry
 
+    # --- the computer this app runs on ---
+
+    def system(self) -> Dict[str, Any]:
+        entry = self.doc.get("system")
+        settings = entry if isinstance(entry, dict) else {}
+        journal = settings.get("journal", True)
+        limits = settings.get("limits") or {}
+        return {"enabled": entry is not False, "name": str(settings.get("name") or ""),
+                "limits": {k: limits.get(k, default) for k, default in SYSTEM_DEFAULTS.items()},
+                "alarm": settings.get("alarm", True) is not False,
+                "journal": "all" if journal is True else "off" if journal is False else str(journal)}
+
+    def set_system(self, data: Dict[str, Any]) -> None:
+        """Whether to watch this computer, what it's called, its limits (blank for none), and its log."""
+        if data.get("enabled") is False:
+            self.doc["system"] = False
+            return
+        entry = self.doc.get("system")
+        if not isinstance(entry, dict):
+            entry = {}
+            if hasattr(self.doc, "insert"):  # near the top, after site: and slideshow:
+                keys = [k for k in self.doc if k != "system"]
+                after = max([keys.index(k) for k in ("site", "slideshow") if k in keys], default=-1)
+                self.doc.pop("system", None)
+                self.doc.insert(after + 1, "system", entry)
+            else:
+                self.doc["system"] = entry
+            entry = self.doc["system"]
+        name = _text(data.get("name") or "", "the name").strip()
+        _set(entry, "name", name or None)
+        limits = {}
+        for key, (low, high) in SYSTEM_LIMITS.items():
+            value = (data.get("limits") or {}).get(key)
+            if value in (None, ""):
+                limits[key] = None
+                continue
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ConfigError(f"the {key} limit must be a number") from None
+            if not low <= number <= high:
+                raise ConfigError(f"the {key} limit must be from {low:g} to {high:g}, or left empty for none")
+            limits[key] = int(number) if number.is_integer() else number
+        entry["limits"] = limits
+        _set(entry, "alarm", None if data.get("alarm", True) else False)
+        journal = _text(data.get("journal") or "all", "the log").strip()
+        _set(entry, "journal", None if journal == "all" else False if journal == "off" else journal)
+
     # --- home page calendars ---
 
     def calendars(self) -> List[Dict[str, Any]]:
@@ -430,6 +478,58 @@ class ConfigEditor:
 
     def delete_device(self, name: str) -> None:
         del self.doc["devices"][self._find(name)]
+
+    # --- Cloudflare ---
+
+    def cloudflare(self) -> Dict[str, Any]:
+        """The domains and whether a token is saved: never the token itself."""
+        entry = self.doc.get("cloudflare")
+        if not isinstance(entry, dict):
+            return {"enabled": False, "domains": [], "email": "", "token": False}
+        domains = [str(d.get("name") if isinstance(d, dict) else d) for d in entry.get("domains") or []]
+        return {"enabled": True, "domains": domains, "email": self._value(entry.get("email")), "token": bool(entry.get("token"))}
+
+    def set_cloudflare(self, data: Dict[str, Any]) -> None:
+        """Domains (a list, or text with one per line), a token (blank keeps the saved one), and an email only for a Global API Key."""
+        entry = self.doc.get("cloudflare")
+        if data.get("enabled") is False:
+            self.doc.pop("cloudflare", None)
+            if isinstance(entry, dict):
+                self._forget_unused([str(entry.get("token")), str(entry.get("email"))])
+            return
+        raw = data.get("domains") or []
+        names = re.split(r"[\s,]+", raw) if isinstance(raw, str) else [str(d) for d in raw]
+        domains: List[str] = []
+        for name in names:
+            name = re.sub(r"^[a-z]+://", "", _text(name, "a domain").lower()).split("/")[0].rstrip(".")
+            if name and name not in domains:
+                domains.append(name)
+        if not domains:
+            raise ConfigError("list the domains to read, such as example.com")
+        token = str(data.get("token") or "").strip()
+        if token and not re.match(r"^[A-Za-z0-9_.-]{20,200}$", token):
+            raise ConfigError("that doesn't look like a Cloudflare API token or key: paste it again, with nothing around it")
+        if not isinstance(entry, dict):
+            if not token:
+                raise ConfigError("paste the API token")
+            entry = {}
+            if hasattr(self.doc, "insert"):  # just after the websites, which it's about
+                keys = list(self.doc)
+                self.doc.insert(keys.index("websites") + 1 if "websites" in keys else len(keys), "cloudflare", entry)
+            else:
+                self.doc["cloudflare"] = entry
+        before = [str(entry.get("token")), str(entry.get("email"))]
+        if token:
+            self._store("cloudflare", entry, "token", token)
+        email = _text(data.get("email"), "the email")
+        if email:
+            if email != self._value(entry.get("email")):
+                self._store("cloudflare", entry, "email", email)
+        else:
+            entry.pop("email", None)
+        zones = {str(d.get("name")): d for d in entry.get("domains") or [] if isinstance(d, dict)}  # keep any zone IDs given
+        entry["domains"] = [zones.get(name, name) for name in domains]
+        self._forget_unused(before)
 
     # --- websites ---
 

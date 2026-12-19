@@ -115,7 +115,7 @@ def test_live_changes_through_the_api(client, path):
         snmp={"credential": "v3", "port": None, "interfaces": [], "traffic_interface": ""}))
     assert reply.status_code == 200, reply.text
     assert "secret" not in reply.text
-    assert [d["name"] for d in client.get("/api/devices").json()["devices"]] == ["fw", "cam"]
+    assert [d["name"] for d in client.get("/api/devices").json()["devices"] if not d["builtin"]] == ["fw", "cam"]
     bad = client.post("/api/admin/devices", headers=HEADER, json=device(name="x", host="-oProxyCommand=id"))
     assert bad.status_code == 400 and "not a valid host" in bad.json()["detail"]
     used = client.delete("/api/admin/credentials?name=v3", headers=HEADER)
@@ -123,7 +123,7 @@ def test_live_changes_through_the_api(client, path):
     trial = client.post("/api/admin/devices/test?create=false", headers=HEADER, json=device(name="cam"))
     assert trial.json()["checks"][0]["name"] == "ping"
     client.delete("/api/admin/devices?name=cam", headers=HEADER)
-    assert [d["name"] for d in client.get("/api/devices").json()["devices"]] == ["fw"]
+    assert [d["name"] for d in client.get("/api/devices").json()["devices"] if not d["builtin"]] == ["fw"]
     assert "cam" not in path.read_text()
 
 
@@ -233,7 +233,7 @@ def test_rename_keeps_history(client, path):
     current = client.get("/api/admin/config", headers=HEADER).json()["devices"][0]
     reply = client.put("/api/admin/devices", headers=HEADER, json={**current, "original": "fw", "name": "Front wall"})
     assert reply.status_code == 200, reply.text
-    assert [d["name"] for d in client.get("/api/devices").json()["devices"]] == ["Front wall"]
+    assert [d["name"] for d in client.get("/api/devices").json()["devices"] if not d["builtin"]] == ["Front wall"]
     assert store.history("Front wall", ["cpu"], 0, 60)["cpu"] == [[now, 5.0]] and store.history("fw2", ["cpu"], 0, 60)["cpu"]
     logs = LogStore(config.database)
     assert [r["message"] for r in logs.query("Front wall/syslog")] == ["mine"] and len(logs.query("fw2/syslog")) == 1

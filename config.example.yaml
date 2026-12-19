@@ -10,6 +10,13 @@
 # calendars:               # today's events on the Home page, from each calendar's private iCal link
 #   - name: Family
 #     url: ${NMS_CALENDAR_FAMILY_URL}   # the link is a secret: keep it in .env
+# cloudflare:              # visitor figures for your domains on the Websites page, read-only
+#   token: ${NMS_CLOUDFLARE_TOKEN}   # an API token with Zone · Analytics · Read and Zone · Zone · Read
+#   domains: [example.com]
+# system:                 # the computer this runs on, for the Server page
+#   limits: {cpu: 90, memory: 90, disk: 90, temperature: 75, traffic: null}   # alerts over these; null: none
+#   alarm: true            # also show them in the Home page's alarm
+#   journal: true          # its system log; false: none, or a unit's name for just that unit
 server:
   host: 127.0.0.1      # 0.0.0.0 exposes it to your LAN
   require_login: false # true: the dashboard needs the admin login too, not just the admin page

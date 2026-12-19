@@ -54,6 +54,7 @@ class DevicePoller:
             "vendor": None if device.vendor in ("auto", "none") else device.vendor,
             "url": (device.checks.get("http") or {}).get("url"),  # websites
             "link": device.link,
+            "builtin": device.builtin,
         }
 
     async def _run(self, name: str) -> CheckResult:

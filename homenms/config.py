@@ -1,6 +1,8 @@
 """Load and validate config.yaml, expanding ${VAR} from the environment / .env."""
 import os
 import re
+import shutil
+import socket
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,7 +11,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 import yaml
 
 DEVICE_TYPES = ("firewall", "router", "printer", "camera", "server", "accesspoint", "switch", "nas", "battery", "tv", "alarm", "car", "other")
-VENDORS = ("apple", "canon", "fortinet", "foscam", "imou", "lg", "netgear", "sigenergy", "synology", "xsense", "fiat")  # the ones with an icon
+VENDORS = ("apple", "canon", "fortinet", "foscam", "imou", "lg", "netgear", "raspberrypi", "sigenergy", "synology", "xsense", "fiat")  # the ones with an icon
 CARD_STYLES = ("graph", "bar", "number")
 # Also keeps a host from being read as a command-line option by ping or ssh.
 HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:_-]*$")
@@ -33,6 +35,7 @@ class Device:
     card: List[Dict[str, str]] = field(default_factory=list)  # what the dashboard card shows; empty for the usual
     sleeps: bool = False     # often switched off (a photo printer): not answering means off, not a fault
     link: Optional[str] = None  # the device's own web page, opened from its card
+    builtin: bool = False    # the computer this app runs on: added by the app, shown on the Server page
 
 
 @dataclass
@@ -45,6 +48,17 @@ class LogSource:
     options: Dict[str, Any]
     traffic: bool = False    # shown on the Traffic page and counted in top talkers
     port: int = 0            # syslog only
+
+
+@dataclass(frozen=True)
+class CloudflareSettings:
+    """Reading visitor figures for your domains from Cloudflare's analytics."""
+    token: str
+    email: Optional[str]                               # only with the older Global API Key
+    domains: Tuple[Tuple[str, Optional[str]], ...]     # (domain, its zone ID if given)
+
+    def __repr__(self) -> str:  # never the token, in logs or errors
+        return f"CloudflareSettings(domains={self.domains!r})"
 
 
 @dataclass
@@ -68,6 +82,9 @@ class Config:
     slideshow_every: int = 3600  # seconds each photo is shown
     calendars: List[Tuple[str, str]] = field(default_factory=list)  # (name, private iCal link) for the home page's day
     links: List[Dict[str, str]] = field(default_factory=list)  # for the network map: {from, to}, "Device" or "Device:port"
+    system_device: Optional[str] = None  # the name the computer running this app goes by, if it's watched
+    system_alarm: bool = True
+    cloudflare: Optional[CloudflareSettings] = None  # visitor figures for your domains, on the Websites page  # whether its readings over their limits also go on the Home page's alarm
     vpn: List[str] = field(default_factory=list)  # owners or addresses to mark as VPN, besides the well-known ones
 
 
@@ -204,7 +221,86 @@ def _slideshow(entry: Any, base: Path) -> Tuple[Optional[Path], int]:
     return base / Path(str(entry["folder"]).strip()).expanduser(), every
 
 
+# The computer this app runs on, and the limits its readings are held to: None means no alert.
+SYSTEM_DEFAULTS: Dict[str, Optional[float]] = {"cpu": 90, "memory": 90, "disk": 90, "temperature": 80, "traffic": None}
+SYSTEM_LIMITS = {"cpu": (1, 100), "memory": (1, 100), "disk": (1, 100), "temperature": (20, 120), "traffic": (0.1, 100000)}
+
+
+def _system(entry: Any, devices: List[Device], interval: int) -> Tuple[Optional[Device], Optional[LogSource], bool]:
+    """The built-in device for this computer, its log, and whether its alerts go on the Home page's alarm."""
+    if entry is False:
+        return None, None, False
+    if not isinstance(entry or {}, dict):
+        raise ConfigError("system must be a mapping, such as system: {limits: {disk: 85}}")
+    entry = entry or {}
+    limits = entry.get("limits") or {}
+    if not isinstance(limits, dict) or set(limits) - set(SYSTEM_LIMITS):
+        raise ConfigError(f"system: limits can be {', '.join(SYSTEM_LIMITS)}")
+    for key, value in limits.items():
+        if value is None:
+            continue
+        low, high = SYSTEM_LIMITS[key]
+        try:
+            ok = low <= float(value) <= high
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ConfigError(f"system: the {key} limit must be a number from {low:g} to {high:g}, or left empty for none")
+    name = str(entry.get("name") or socket.gethostname().split(".")[0] or "This server").strip()
+    taken = {d.name for d in devices}
+    if name in taken:  # the computer is also listed as a device (to ping it, say)
+        name = f"{name} (this server)"
+    options: Dict[str, Any] = {"limits": {k: (None if v is None else float(v)) for k, v in limits.items()}}
+    if entry.get("root"):  # a stand-in for /proc and /sys, for trying it out
+        options["root"] = str(entry["root"])
+    device = Device(name=name, host="localhost", type="server", checks={"system": options}, vendor="auto", builtin=True,
+                    poll_interval=_interval(entry.get("poll_interval", min(interval, 30)), name), thresholds=dict(DEFAULT_THRESHOLDS))
+    journal = entry.get("journal", True)
+    if journal not in (True, False) and not re.match(r"^[\w@.:-]{1,100}$", str(journal)):
+        raise ConfigError("system: journal is true (the whole log), false (none) or a service's name, such as homenms")
+    log = None
+    if journal is not False:
+        if shutil.which("journalctl"):  # Linux: the system's own log
+            log = LogSource(f"{name}/System log", name, "System log", "local", "localhost",
+                            {"journal": True if journal is True else str(journal), "page": "server"})
+        else:  # elsewhere: this app's own messages
+            log = LogSource(f"{name}/App log", name, "This app's messages", "local", "localhost", {"app": True, "page": "server"})
+    return device, log, entry.get("alarm", True) is not False
+
+
 CALENDAR_SCHEMES = ("https://", "http://", "webcal://")
+
+
+DOMAIN = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$")
+ZONE_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _cloudflare(entry: Any) -> Optional[CloudflareSettings]:
+    """cloudflare: {token, email (only for a Global API Key), domains}. Errors never repeat the token: it's a secret."""
+    if entry is None or entry is False:
+        return None
+    if not isinstance(entry, dict):
+        raise ConfigError("cloudflare: give an API token and the domains to read")
+    token = str(entry.get("token") or "").strip()
+    if not token or len(token) > 200 or not token.isprintable() or " " in token:
+        raise ConfigError("cloudflare: the API token is missing, or isn't one (it's a single word of letters and numbers)")
+    email = str(entry.get("email") or "").strip() or None
+    if email and (len(email) > 200 or "@" not in email or not email.isprintable() or " " in email):
+        raise ConfigError("cloudflare: the email should be the Cloudflare account's email address")
+    if not isinstance(entry.get("domains"), list) or not entry["domains"]:
+        raise ConfigError("cloudflare: list the domains to read, such as [example.com]")
+    domains: List[Tuple[str, Optional[str]]] = []
+    for item in entry["domains"]:
+        name, zone = (item.get("name"), item.get("zone")) if isinstance(item, dict) else (item, None)
+        name = str(name or "").strip().lower().rstrip(".")
+        if not DOMAIN.match(name):
+            raise ConfigError(f"cloudflare: '{name}' isn't a domain name, such as example.com")
+        if zone is not None and not ZONE_ID.match(str(zone).lower()):
+            raise ConfigError(f"cloudflare: {name}'s zone ID should be 32 letters and numbers, from its Overview page in Cloudflare")
+        if any(n == name for n, _ in domains):
+            raise ConfigError(f"cloudflare: {name} is listed twice")
+        domains.append((name, str(zone).lower() if zone else None))
+    return CloudflareSettings(token, email, tuple(domains))
 
 
 def _calendars(entries: Any) -> List[Tuple[str, str]]:
@@ -335,6 +431,11 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
         if (checks.get("fritzbox") or {}).get("credential"):  # its event log, read with the line details
             logs.append(LogSource(f"{name}/Event log", str(name), "Event log", "fritzbox", str(host), {}))
     devices += _websites(raw.get("websites"), devices, default_interval)
+    system, system_log, system_alarm = _system(raw.get("system"), devices, default_interval)
+    if system:
+        devices.append(system)
+    if system_log:
+        logs.append(system_log)
     slideshow_folder, slideshow_every = _slideshow(raw.get("slideshow"), base)
     return Config(
         devices=devices,
@@ -354,6 +455,9 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
         slideshow_folder=slideshow_folder,
         slideshow_every=slideshow_every,
         calendars=_calendars(raw.get("calendars")),
+        cloudflare=_cloudflare(raw.get("cloudflare")),
+        system_device=system.name if system else None,
+        system_alarm=system_alarm,
         require_login=bool(server.get("require_login", False)),
         log_retention_days=int(raw.get("log_retention_days", 7)),
         log_max_lines=int(raw.get("log_max_lines", 200000)),

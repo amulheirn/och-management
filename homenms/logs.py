@@ -1,7 +1,9 @@
-"""Log collection: a syslog receiver for devices that push, and SSH tails for servers."""
+"""Log collection: a syslog receiver for devices that push, SSH tails for servers, and this computer's own log."""
 import asyncio
 import hashlib
+import json
 import logging
+import threading
 import re
 import shlex
 import socket
@@ -89,6 +91,69 @@ def ssh_command(source: LogSource, backlog: int) -> List[str]:
     if options.get("user"):
         command += ["-l", str(options["user"])]
     return command + ["--", str(options.get("host", source.host)), remote]
+
+
+def local_command(source: LogSource, backlog: int) -> List[str]:
+    """This computer's journal, as JSON so each line keeps its time and level."""
+    command = ["journalctl", "-f", "-n", str(backlog), "-o", "json", "--no-pager",
+               "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,_COMM,_PID,MESSAGE"]
+    if source.options.get("journal") not in (True, None, ""):
+        command += ["-u", str(source.options["journal"])]
+    return command
+
+
+def journal_line(raw: bytes) -> Optional[Tuple[float, Optional[int], str]]:
+    """(time, severity, "sshd[812]: message") from a line of journalctl -o json."""
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return None
+    message = entry.get("MESSAGE")
+    if isinstance(message, list):  # not valid UTF-8: the journal gives the bytes
+        message = bytes(b for b in message if isinstance(b, int) and 0 <= b < 256).decode("utf-8", "replace")
+    if not isinstance(message, str) or not message.strip():
+        return None
+    who = entry.get("SYSLOG_IDENTIFIER") or entry.get("_COMM")
+    if who:
+        pid = entry.get("_PID")
+        message = f"{who}[{pid}]: {message}" if pid else f"{who}: {message}"
+    try:
+        ts = int(entry["__REALTIME_TIMESTAMP"]) / 1e6
+    except (KeyError, ValueError):
+        ts = time.time()
+    try:
+        severity: Optional[int] = int(entry["PRIORITY"]) & 7
+    except (KeyError, ValueError):
+        severity = None
+    return ts, severity, clean(message)
+
+
+SEVERITY_OF = {logging.CRITICAL: 2, logging.ERROR: 3, logging.WARNING: 4, logging.INFO: 6, logging.DEBUG: 7}
+
+
+class AppLog(logging.Handler):
+    """This app's own messages, for the Server page's log where there's no system journal to read."""
+
+    def __init__(self, manager: "LogManager", source: str):
+        super().__init__(logging.INFO)
+        self.manager, self.source = manager, source
+        self.loop = asyncio.get_running_loop()
+        self.thread = threading.get_ident()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.name.startswith("uvicorn.access"):  # every page load: too many
+            return
+        try:
+            message = f"{record.name}: {record.getMessage()}"
+            if record.exc_info and record.exc_info[1]:
+                message += f" ({type(record.exc_info[1]).__name__}: {record.exc_info[1]})"
+            severity = SEVERITY_OF.get(record.levelno, 6)
+            if threading.get_ident() == self.thread:
+                self.manager.add(self.source, severity, clean(message), record.created)
+            else:
+                self.loop.call_soon_threadsafe(self.manager.add, self.source, severity, clean(message), record.created)
+        except Exception:  # noqa: BLE001 - logging must never break the app
+            pass
 
 
 class LogStore:
@@ -192,9 +257,12 @@ class LogManager:
         self.dropped = 0
         self.tasks: List[asyncio.Task] = []
         self.transports: List[asyncio.BaseTransport] = []
+        self.handlers: List[logging.Handler] = []
 
     def describe(self) -> List[Dict[str, Any]]:
-        return [{"id": s.id, "device": s.device, "label": s.label, "type": s.type, "traffic": s.traffic, **self.state[s.id]}
+        return [{"id": s.id, "device": s.device, "label": s.label, "type": s.type, "traffic": s.traffic,
+                 "page": s.options.get("page"), **self.state[s.id],
+                 "error": self.state[s.id]["error"] or self.state[s.id].get("note")}
                 for s in self.sources.values()]
 
     def _recall_sessions(self, hours: float = 1) -> None:
@@ -215,7 +283,13 @@ class LogManager:
         syslog = [s for s in self.sources.values() if s.type == "syslog"]
         if syslog:
             await self._listen(syslog)
-        self.tasks = [asyncio.create_task(self._tail(s)) for s in self.sources.values() if s.type == "ssh"]
+        tailed = [s for s in self.sources.values() if s.type == "ssh" or (s.type == "local" and not s.options.get("app"))]
+        self.tasks = [asyncio.create_task(self._tail(s)) for s in tailed]
+        for source in self.sources.values():
+            if source.type == "local" and source.options.get("app"):
+                self.handlers.append(AppLog(self, source.id))
+                logging.getLogger().addHandler(self.handlers[-1])
+                self.state[source.id]["connected"] = True
         self.tasks += [asyncio.create_task(self._flush_loop()), asyncio.create_task(self._prune_loop())]
 
     async def _listen(self, sources: List[LogSource]) -> None:
@@ -279,13 +353,13 @@ class LogManager:
             self.unknown.add(ip)
             log.warning("ignoring syslog from %s to port %s: no device with that address has a log on that port", ip, port)
 
-    def add(self, source: str, severity: Optional[int], message: str) -> None:
+    def add(self, source: str, severity: Optional[int], message: str, ts: Optional[float] = None) -> None:
         if not message:
             return
         if len(self.buffer) >= MAX_BUFFER:
             self.dropped += 1
             return
-        self.buffer.append((source, time.time(), severity, message))
+        self.buffer.append((source, ts or time.time(), severity, message))
 
     def flush(self) -> None:
         self.talkers.flush()
@@ -337,8 +411,10 @@ class LogManager:
             await asyncio.sleep(delay)
 
     async def _tail_once(self, source: LogSource, backlog: int) -> str:
+        local = source.type == "local"
+        command = local_command(source, backlog) if local else ssh_command(source, backlog)
         proc = await asyncio.create_subprocess_exec(
-            *ssh_command(source, backlog), stdin=asyncio.subprocess.DEVNULL,
+            *command, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=1 << 20)
         errors: List[str] = []
 
@@ -347,6 +423,9 @@ class LogManager:
                 line = clean(raw.decode("utf-8", "replace"))
                 if line:
                     errors[:] = [*errors[-4:], line]
+                if local and "not seeing messages" in line:  # the service's user may only read its own lines
+                    self.state[source.id]["note"] = ("Only this app's own lines: to see the whole system log, let it read the"
+                                                     " journal (SupplementaryGroups=systemd-journal; see the README)")
 
         async def mark_connected():
             # ssh gives no "connected" signal; still running past its connect timeout means it is.
@@ -357,10 +436,15 @@ class LogManager:
         try:
             async for raw in proc.stdout:
                 self.state[source.id].update(connected=True, error=None)
-                self.add(source.id, None, clean(raw.decode("utf-8", "replace")))
+                if local:
+                    line = journal_line(raw)
+                    if line:
+                        self.add(source.id, line[1], line[2], line[0])
+                else:
+                    self.add(source.id, None, clean(raw.decode("utf-8", "replace")))
             code = await proc.wait()
             await helpers[0]
-            return errors[-1] if errors else f"ssh exited with status {code}"
+            return errors[-1] if errors else f"{command[0]} exited with status {code}"
         finally:
             for helper in helpers:
                 helper.cancel()
@@ -369,6 +453,9 @@ class LogManager:
                 await proc.wait()
 
     async def stop(self) -> None:
+        for handler in self.handlers:
+            logging.getLogger().removeHandler(handler)
+        self.handlers = []
         for transport in self.transports:
             transport.close()
         for task in self.tasks:

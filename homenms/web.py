@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .auth import SESSION_SECONDS, Auth, Locked
 from .calendars import Calendars
+from .cloudflare import Cloudflare
 from .collectors.http import Icons
 from .config import Config, ConfigError
 from .configfile import ConfigEditor
@@ -34,7 +35,7 @@ from .talkers import BUCKET, Talkers
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
-PAGES = {"/": "home.html", "/nerd": "index.html", "/network": "network.html", "/websites": "websites.html", "/traffic": "traffic.html", "/admin": "admin.html", "/login": "login.html"}
+PAGES = {"/": "home.html", "/nerd": "index.html", "/network": "network.html", "/websites": "websites.html", "/traffic": "traffic.html", "/server": "server.html", "/admin": "admin.html", "/login": "login.html"}
 PUBLIC = ("/login", "/logo", "/static/", "/api/session", "/api/sun")  # reachable even when require_login is on
 TIMELINE_HOURS, TIMELINE_BUCKET = 24, 1800
 PHOTO_RESCAN = 3600  # seconds between looks through the photo folder for new photos
@@ -99,10 +100,12 @@ class Runtime:
         self.rescan = asyncio.Event()
         self.poller = Poller(config, self.store)
         self.logs = LogManager(config, self.log_store, self.talkers, self.hosts)
+        self.cloudflare = Cloudflare(config.cloudflare, self.store, config.retention_days)
         self.lock = asyncio.Lock()
 
     async def start(self) -> None:
         self.poller.start()
+        self.cloudflare.start()
         await self.logs.start()
         self.arp = asyncio.create_task(self._arp_loop())
         self.photo_task = asyncio.create_task(self._photo_loop())
@@ -146,6 +149,10 @@ class Runtime:
         await self.poller.reload(config)
         if old.slideshow_folder != config.slideshow_folder:
             self.rescan.set()
+        if (old.cloudflare, old.retention_days) != (config.cloudflare, config.retention_days):
+            await self.cloudflare.stop()
+            self.cloudflare = Cloudflare(config.cloudflare, self.store, config.retention_days)
+            self.cloudflare.start()
         if (old.logs, old.syslog_host) != (config.logs, config.syslog_host):
             await self.logs.stop()
             self.logs = LogManager(config, self.log_store, self.talkers, self.hosts)
@@ -156,6 +163,7 @@ class Runtime:
             if task:
                 task.cancel()
         await self.logs.stop()
+        await self.cloudflare.stop()
         await self.poller.stop()
         for store in (self.store, self.log_store, self.talkers, self.hosts):
             store.close()
@@ -249,9 +257,26 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
 
     @app.get("/api/down")
     async def down():
-        """What's down just now, for the Home page's alarm: names only, so it stays brief."""
+        """What's down just now, for the Home page's alarm: names only, so it stays brief. Also this computer's
+        readings over their limits, unless those are kept off the alarm."""
+        runtime = running()
+        server = runtime.poller.devices.get(runtime.config.system_device or "")
+        warnings = [{"name": server.device.name, "alerts": server.state["alerts"]}] \
+            if server and runtime.config.system_alarm and server.state["status"] == "warning" else []
         return {"down": [{"name": name, "website": d.state["type"] == "website", "since": d.state["last_seen"]}
-                         for name, d in running().poller.devices.items() if d.state["status"] == "down"]}
+                         for name, d in runtime.poller.devices.items() if d.state["status"] == "down"],
+                "warnings": warnings}
+
+    @app.get("/api/system")
+    async def system():
+        """The computer this app runs on, for the Server page: its readings, limits and what else is known."""
+        runtime = running()
+        poller = runtime.poller.devices.get(runtime.config.system_device or "")
+        collector = poller.collectors.get("system") if poller else None
+        if not collector:
+            return {"enabled": False}
+        return {"enabled": True, "name": poller.device.name, "state": poller.state, "limits": collector.limits,
+                "alarm": runtime.config.system_alarm, "details": collector.details}
 
     @app.get("/api/calendar")
     async def calendar():
@@ -340,6 +365,11 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
         now = int(time.time())
         return {"now": now, "since": now - int(hours * 3600), "bucket": bucket,
                 "series": runtime.store.history(device, metric, now - int(hours * 3600), bucket)}
+
+    @app.get("/api/cloudflare")
+    async def cloudflare(hours: float = Query(24, gt=0, le=24 * 31)):
+        """Visitor figures for your domains, from Cloudflare: the last day's, and each hour's over the time asked for."""
+        return running().cloudflare.describe(hours)
 
     @app.get("/api/visits")
     async def wifi_visits(device: str, days: int = Query(7, ge=1, le=60)):
@@ -473,7 +503,9 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
                 **dict(zip(("latitude", "longitude"), runtime.config.site_location or (None, None)))},
                 "slideshow": {**editor.slideshow(), "found": len(photos.found), "error": photos.error,
                               "looked": photos.scanned, "path": str(runtime.config.slideshow_folder or "")},
-                "calendars": [{**c, **runtime.calendars.status(links.get(c["name"], ""))} for c in editor.calendars()]}
+                "calendars": [{**c, **runtime.calendars.status(links.get(c["name"], ""))} for c in editor.calendars()],
+                "system": {**editor.system(), "called": runtime.config.system_device},
+                "cloudflare": {**editor.cloudflare(), "status": runtime.cloudflare.status()}}
 
     async def edit(change) -> Dict[str, Any]:
         async with running().lock:
@@ -519,6 +551,22 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
     async def remove_logo():
         logo_path.unlink(missing_ok=True)
         return listing()
+
+    @api.put("/cloudflare")
+    async def change_cloudflare(data: Dict[str, Any] = Body()):
+        """Save, then wait a little for the first reading, so the answer says whether the token works."""
+        await edit(lambda e: e.set_cloudflare(data))
+        await running().cloudflare.ready(45)
+        return listing()
+
+    @api.post("/cloudflare/read")
+    async def read_cloudflare():
+        await running().cloudflare.read_all(everything=True)
+        return listing()
+
+    @api.put("/system")
+    async def change_system(data: Dict[str, Any] = Body()):
+        return await edit(lambda e: e.set_system(data))
 
     @api.post("/devices")
     async def add_device(data: Dict[str, Any] = Body()):

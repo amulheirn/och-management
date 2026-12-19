@@ -473,3 +473,68 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 }
 #map .ring { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 2 5; }
 #map { outline: none; } #map.keys:focus { outline: 2px solid var(--in); outline-offset: -2px; }
+
+/* --- the Server page: the computer this app runs on --- */
+.server { display: flex; flex-direction: column; gap: 20px; }
+#server-logo:empty { display: none; }
+#server-logo .vendor { display: block; }
+.server > * { margin-top: 0; margin-bottom: 0; }
+.now-tile .small { font-size: 12px; margin-top: 3px; }
+.server .about .heading { margin-bottom: 4px; }
+.server .about .heading h2 { margin: 0; }
+.server .about .heading a { margin-left: auto; }
+.server .about p { margin: 0; }
+.warn-text { color: var(--critical); font-weight: 600; }
+.server-alerts { margin: 10px 0 0; padding: 0; list-style: none; color: var(--critical); font-weight: 600; }
+.server-alerts[hidden] { display: none; }
+.server-now { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.now-tile h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.now-tile .big { font-size: 28px; font-weight: 650; line-height: 1.2; margin-bottom: 8px; }
+.now-tile .flag { font-size: 13px; font-weight: 600; color: var(--critical); }
+.now-tile.over { border-color: var(--critical); }
+.now-tile p { margin: 6px 0 0; font-size: 12px; }
+.now-tile .meters .row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 3px; }
+.now-tile .meters .row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage { position: relative; height: 8px; border-radius: 4px; background: var(--track); }
+.usage .fill { height: 100%; border-radius: 4px; background: var(--in); }
+.usage.over .fill { background: var(--critical); }
+.usage .limit { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.server #viewer.panel { height: 520px; }
+.server #viewer[hidden] { display: none; }
+
+/* Cloudflare, on the Websites page */
+.cloudflare { margin-top: 20px; }
+.cloudflare h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
+.cloudflare h2 .vendor { display: block; }
+.cloudflare .heading p { margin: 0; flex: 1; }
+.cloudflare p.small { font-size: 12px; margin: 14px 0 0; }
+.cf-zones { display: flex; flex-direction: column; gap: 16px; }
+.cf-zone .heading { margin-bottom: 4px; }
+.cf-zone h3 { margin: 0; font-size: 17px; }
+.cf-zone h4 { margin: 14px 0 6px; font-size: 13px; }
+.cf-when { margin: 6px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.cf-figures { display: grid; gap: 10px 16px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.cf-figure { display: flex; flex-direction: column; min-width: 0; }
+.cf-figure span { font-size: 12px; }
+.cf-figure b { font-size: 22px; font-weight: 650; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.cf-figure small { font-size: 11px; }
+.cf-lists { display: grid; gap: 4px 24px; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
+.cf-list ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.cf-list li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 6px; border-radius: 4px;
+  background: linear-gradient(to right, var(--track) var(--share, 0%), transparent var(--share, 0%)); }
+.cf-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-list li span:last-child { font-variant-numeric: tabular-nums; flex: none; }
+.cf-list p { margin: 0 0 4px; font-size: 13px; }
+.cf-security ol.events { gap: 6px; }
+.cf-security ol.events li { display: block; background: none; padding: 0; }
+.cf-security ol.events li > div:last-child { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-security ol.events code { font-size: 12px; }
+h2.with-mark { display: flex; align-items: center; gap: 10px; }
+h2.with-mark .vendor { display: block; }
+.status-list { margin-top: 12px; }
+.status-list .bad { color: var(--critical); }
+details.help { margin-top: 12px; font-size: 13px; }
+details.help summary { cursor: pointer; }
+details.help ol { padding-left: 20px; }
+#cloudflare-form textarea { font: inherit; resize: vertical; padding: 6px 10px; }

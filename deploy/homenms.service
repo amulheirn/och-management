@@ -17,6 +17,8 @@ Group=homenms
 WorkingDirectory=/opt/homenms
 ExecStart=/opt/homenms/.venv/bin/python -m homenms --config /var/lib/homenms/config.yaml
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# Lets the Server page show the system log (journalctl) without any other rights.
+SupplementaryGroups=systemd-journal
 Restart=on-failure
 RestartSec=10
 StateDirectory=homenms

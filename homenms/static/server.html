@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server – <!--site--></title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%230aac23'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<header>
+  <h1><!--logo--><span id="site"><!--site--></span></h1>
+  <p id="summary" role="status"></p>
+  <nav><a href="/">Home</a><a href="/nerd">Nerd Zone</a><a href="/network">Network</a><a href="/websites">Websites</a><a href="/traffic">Traffic</a><a href="/server" aria-current=page>Server</a><a href="/admin">Admin</a></nav>
+</header>
+<main id="content" class="server" hidden>
+  <section class="panel pad about" aria-labelledby="server-name">
+    <div class="heading"><span id="server-logo"></span><h2 id="server-name"></h2><span id="server-state" class="muted"></span>
+      <a class="muted" href="/admin#system-section">Change limits</a></div>
+    <p id="about" class="muted"></p>
+    <ul id="alerts" class="server-alerts" role="alert"></ul>
+  </section>
+  <div id="now" class="grid server-now"></div>
+  <section aria-labelledby="history-title">
+    <div class="heading"><h2 id="history-title">History</h2>
+      <div id="ranges" class="segmented" role="group" aria-label="Time range"></div></div>
+    <div id="graphs" class="grid wide"></div>
+  </section>
+  <section id="viewer" class="panel" aria-labelledby="viewer-title">
+    <div class="bar">
+      <h2 id="viewer-title"></h2><span id="viewer-state" class="muted"></span>
+      <input id="search" type="search" placeholder="Search…" aria-label="Search log" maxlength="200">
+      <div id="levels" class="levels" role="group" aria-label="Levels shown (click to hide or show)"></div>
+    </div>
+    <div id="lines" class="log" tabindex="0" aria-label="Log lines"></div>
+    <button id="latest" hidden>Jump to latest ↓</button>
+  </section>
+</main>
+<div id="tooltip" hidden></div>
+<script src="/static/common.js"></script>
+<script src="/static/logview.js"></script>
+<script src="/static/vendors.js"></script>
+<script src="/static/server.js"></script>
+</body>
+</html>

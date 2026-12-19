@@ -558,7 +558,7 @@ def test_sleeping_device_is_off_not_down(tmp_path):
 def test_websites_in_config(tmp_path):
     config = load_config(write(tmp_path, "devices:\n  - {name: R, host: 192.0.2.1}\nwebsites:\n"
                                          "  - {name: Blog, url: 'https://blog.example.com/x'}\n  - {name: App, url: 'http://192.0.2.9:8080/', expect: 200}\n"))
-    blog, app = config.devices[1:]
+    blog, app = [d for d in config.devices if not d.builtin][1:]
     assert (blog.type, blog.host, blog.checks) == ("website", "blog.example.com", {"http": {"url": "https://blog.example.com/x"}})
     assert app.checks["http"]["expect"] == 200 and app.poll_interval == 60
     for bad in ("  - {name: R, url: 'https://r.example.com'}", "  - {name: X, url: 'ftp://x.example.com'}",
@@ -719,7 +719,7 @@ def test_admin_edits_websites_and_car(tmp_path):
     editor.set_device({"name": "Car", "type": "car", "host": "192.0.2.5", "ping": False,
                        "wifi": {"mac": "00:00:5e:00:53:01", "ap": "Garage", "there": "On the drive", "elsewhere": ""}}, create=True)
     config = editor.save()
-    assert [d.name for d in config.devices] == ["Garage", "Car", "Blog"]
+    assert [d.name for d in config.devices if not d.builtin] == ["Garage", "Car", "Blog"]
     editor = ConfigEditor(path)
     assert editor.websites() == [{"name": "Blog", "url": "https://blog.example.com", "expect": None, "poll_interval": None}]
     assert editor.devices()[1]["wifi"] == {"mac": "00:00:5e:00:53:01", "ap": "Garage", "there": "On the drive", "elsewhere": ""}
@@ -727,7 +727,7 @@ def test_admin_edits_websites_and_car(tmp_path):
     assert editor.save().devices[2].checks["http"]["expect"] == 200
     editor = ConfigEditor(path)
     editor.delete_website("Blog")
-    assert [d.name for d in editor.save().devices] == ["Garage", "Car"]
+    assert [d.name for d in editor.save().devices if not d.builtin] == ["Garage", "Car"]
 
 
 def test_device_web_page_link(tmp_path):
@@ -1226,7 +1226,7 @@ def test_down_alarm_lists_what_is_down(tmp_path, monkeypatch):
     path = write(tmp_path, "devices:\n  - {name: Switch, host: 192.0.2.1}\n  - {name: TV, host: 192.0.2.2}\n"
                            "websites:\n  - {name: Forum, url: 'https://127.0.0.1:9/'}\n")
     with TestClient(create_app(load_config(path), path)) as client:
-        assert client.get("/api/down").json() == {"down": []}  # nothing checked yet
+        assert client.get("/api/down").json() == {"down": [], "warnings": []}  # nothing checked yet
         devices = made[0].poller.devices
         devices["Switch"].state.update(status="down", last_seen=123)
         devices["Forum"].state["status"] = "down"
@@ -1319,7 +1319,7 @@ devices:
     host: 127.0.0.1
     checks: {{fritzbox: {{credential: fritz, port: {port}}}}}
 """))
-        assert [(s.id, s.type) for s in config.logs] == [("FRITZ!Box/Event log", "fritzbox")]
+        assert [(s.id, s.type) for s in config.logs if s.type != "local"] == [("FRITZ!Box/Event log", "fritzbox")]
         logs = LogStore(config.database)
         box = config.devices[0]
         collector = FritzboxCollector(box, box.checks["fritzbox"], config)
@@ -1386,3 +1386,156 @@ def test_admin_sets_up_a_fritzbox(tmp_path):
     [device] = ConfigEditor(path).devices()
     assert device["fritzbox"] and device["fritzbox_credential"] == "fritz" and device["type"] == "router"
     assert load_config(path).logs[0].id == "FRITZ!Box/Event log"
+
+
+
+def fake_proc(root, busy=1000, idle=4000, received=10_000, sent=5_000, mounts=()):
+    """A stand-in for a Raspberry Pi's /proc and /sys."""
+    files = {
+        "proc/stat": f"cpu  {busy} 0 0 {idle} 0 0 0 0 0 0\n" + "".join(f"cpu{n} 1 2 3 4\n" for n in range(4)),
+        "proc/meminfo": "MemTotal:        4000000 kB\nMemFree:          500000 kB\nMemAvailable:    1000000 kB\n"
+                        "SwapTotal:        100000 kB\nSwapFree:          75000 kB\n",
+        "proc/loadavg": "0.42 0.30 0.25 1/300 1234\n",
+        "proc/uptime": "93784.5 300000.0\n",
+        "proc/net/dev": "Inter-|   Receive\n face |bytes\n    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0\n"
+                        f"  eth0: {received} 10 0 0 0 0 0 0 {sent} 8 0 0 0 0 0 0\n"
+                        "docker0: 5000 1 0 0 0 0 0 0 5000 1 0 0 0 0 0 0\n",
+        "proc/mounts": "".join(f"{dev} {where} {kind} rw 0 0\n" for dev, where, kind in mounts) + "proc /proc proc rw 0 0\n",
+        "proc/device-tree/model": "Raspberry Pi 4 Model B Rev 1.4\x00",
+        "etc/os-release": 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nID=debian\n',
+        "sys/class/thermal/thermal_zone0/type": "cpu-thermal\n",
+        "sys/class/thermal/thermal_zone0/temp": "52500\n",
+        "sys/class/net/eth0/speed": "1000\n",
+        "sys/class/net/eth0/operstate": "up\n",
+        "sys/class/net/docker0/operstate": "up\n",
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    (root / "sys/class/net/eth0/device").mkdir(exist_ok=True)  # a real network card; docker0 has none
+
+
+def test_server_readings_and_limits(tmp_path, monkeypatch):
+    import threading
+    from homenms.collectors import system as module
+    from homenms.collectors.system import SystemCollector
+    disk, bound, share = tmp_path / "disk", tmp_path / "disk" / "bound", tmp_path / "share"
+    for d in (disk, bound, share):
+        d.mkdir(parents=True)
+    root = tmp_path / "root"
+    mounts = [("/dev/root", str(disk), "ext4"), ("/dev/root", str(bound), "ext4"),  # the same disk twice: shown once
+              ("//nas/photo", str(share), "cifs")]
+    fake_proc(root, mounts=mounts)
+    config = load_config(write(tmp_path, f"devices: []\nsystem: {{name: Pi, root: '{root}', limits: {{cpu: 70, memory: 80, disk: 1, traffic: 0.1}}}}\n"))
+    [pi] = [d for d in config.devices if d.builtin]
+    assert pi.name == "Pi" and pi.type == "server" and pi.poll_interval == 30 and config.system_device == "Pi"
+
+    release, asked = threading.Event(), []
+    real = module.os.statvfs
+
+    def statvfs(where):
+        if where == str(share):  # the NAS is away: the share hangs
+            asked.append(where)
+            release.wait(10)
+        return real(where)
+    monkeypatch.setattr(module.os, "statvfs", statvfs)
+    monkeypatch.setattr(module, "SHARE_TIMEOUT", 0.2)
+    collector = SystemCollector(pi, pi.checks["system"], config)
+    try:
+        first = asyncio.run(collector.poll())
+        metrics = {m.key: m for m in first.metrics}
+        assert "cpu" not in metrics and "if.eth0.in" not in metrics  # these need two readings
+        assert metrics["memory"].value == 75.0 and metrics["swap"].value == 25.0 and metrics["temperature"].value == 52.5
+        assert metrics["load"].value == 0.42 and [i["name"] for i in first.interfaces] == ["eth0"]
+        assert collector.details["cores"] == 4  # the Pi's, from /proc/stat
+        assert [d["where"] for d in collector.details["disks"]] == [str(disk), str(share)]
+        assert collector.details["disks"][1]["error"] == "not answering"
+        assert collector.details["about"]["Model"] == "Raspberry Pi 4 Model B Rev 1.4" and first.facts["Uptime"] == "1 d 2 h"
+        texts = [a.text for a in first.alerts]
+        assert any(t.startswith(f"Disk {disk} ") and "(limit 1%)" in t for t in texts) and metrics[f"storage.{disk}"].warn
+        assert any("isn't answering" in t for t in texts) and not any(t.startswith("Memory") for t in texts)
+
+        fake_proc(root, busy=1300, idle=4100, received=10_000_000, sent=5_000, mounts=mounts)  # 75% busy since; lots received
+        second = asyncio.run(collector.poll())
+        metrics = {m.key: m for m in second.metrics}
+        assert metrics["cpu"].value == 75.0 and metrics["cpu"].warn and metrics["if.eth0.in"].value > metrics["if.eth0.out"].value
+        texts = [a.text for a in second.alerts]
+        assert "CPU at 75% (limit 70%)" in texts and any(t.startswith("eth0 receiving") for t in texts)
+        assert asked == [str(share)]  # the hung share isn't asked again while it hangs
+    finally:
+        release.set()
+        collector.close()
+
+
+def test_server_settings(tmp_path, monkeypatch):
+    from homenms import config as settings
+    from homenms.configfile import ConfigEditor
+    with pytest.raises(ConfigError, match="cpu limit"):
+        load_config(write(tmp_path, "devices: []\nsystem: {limits: {cpu: 150}}\n"))
+    with pytest.raises(ConfigError, match="limits can be"):
+        load_config(write(tmp_path, "devices: []\nsystem: {limits: {fans: 3}}\n"))
+    with pytest.raises(ConfigError, match="journal"):
+        load_config(write(tmp_path, "devices: []\nsystem: {journal: 'x; rm -rf /'}\n"))
+    off = load_config(write(tmp_path, "devices: []\nsystem: false\n"))
+    assert not any(d.builtin for d in off.devices) and off.system_device is None and not off.logs
+    clash = load_config(write(tmp_path, "devices:\n  - {name: Pi, host: 192.0.2.4}\nsystem: {name: Pi}\n"))
+    assert [d.name for d in clash.devices] == ["Pi", "Pi (this server)"]
+    monkeypatch.setattr(settings.shutil, "which", lambda name: None)  # a Mac: this app's own messages
+    assert [(s.label, s.type, s.options) for s in load_config(write(tmp_path, "devices: []\n")).logs] == [
+        ("This app's messages", "local", {"app": True, "page": "server"})]
+    monkeypatch.setattr(settings.shutil, "which", lambda name: "/usr/bin/journalctl")  # Linux: the system log
+    [log] = load_config(write(tmp_path, "devices: []\nsystem: {journal: homenms}\n")).logs
+    assert (log.label, log.options) == ("System log", {"journal": "homenms", "page": "server"})
+
+    path = write(tmp_path, "site: {name: Home}\ndevices: []\n")
+    editor = ConfigEditor(path)
+    assert editor.system() == {"enabled": True, "name": "", "journal": "all", "alarm": True,
+                               "limits": {"cpu": 90, "memory": 90, "disk": 90, "temperature": 80, "traffic": None}}
+    editor.set_system({"enabled": True, "name": "Pi", "journal": "off", "alarm": False,
+                       "limits": {"cpu": 85, "memory": None, "disk": "95", "temperature": 75.5, "traffic": 40}})
+    config = editor.save()
+    [pi] = [d for d in config.devices if d.builtin]
+    assert pi.name == "Pi" and not config.system_alarm and not config.logs
+    assert pi.checks["system"]["limits"] == {"cpu": 85, "memory": None, "disk": 95, "temperature": 75.5, "traffic": 40}
+    assert list(ConfigEditor(path).doc)[:2] == ["site", "system"]
+    with pytest.raises(ConfigError, match="disk limit"):
+        ConfigEditor(path).set_system({"limits": {"disk": 0}})
+    editor = ConfigEditor(path)
+    editor.set_system({"enabled": False})
+    assert editor.save().system_device is None and ConfigEditor(path).system()["enabled"] is False
+
+
+def test_server_journal_lines():
+    from homenms.logs import journal_line, local_command
+    from homenms.config import LogSource
+    line = journal_line(b'{"__REALTIME_TIMESTAMP":"1797698254123456","PRIORITY":"3","SYSLOG_IDENTIFIER":"sshd","_PID":"812","MESSAGE":"Failed password"}')
+    assert line == (1797698254.123456, 3, "sshd[812]: Failed password")
+    assert journal_line(b'{"MESSAGE":[104,105,255],"_COMM":"kernel"}')[1:] == (None, "kernel: hi�")
+    assert journal_line(b"not json") is None and journal_line(b'{"MESSAGE":""}') is None
+    source = LogSource("Pi/System log", "Pi", "System log", "local", "localhost", {"journal": "homenms"})
+    assert local_command(source, 100)[:4] == ["journalctl", "-f", "-n", "100"] and local_command(source, 0)[-2:] == ["-u", "homenms"]
+
+
+def test_server_page_and_alarm(tmp_path, monkeypatch):
+    import homenms.web
+    made = []
+
+    async def quiet(self):
+        made.append(self)
+    monkeypatch.setattr(homenms.web.Runtime, "start", quiet)
+    root = tmp_path / "root"
+    fake_proc(root)
+    path = write(tmp_path, f"devices: []\nsystem: {{name: Pi, root: '{root}'}}\n")
+    with TestClient(create_app(load_config(path), path)) as client:
+        reply = client.get("/api/system").json()
+        assert reply["enabled"] and reply["name"] == "Pi" and reply["limits"]["disk"] == 90
+        assert "Server" in client.get("/server").text
+        pi = made[0].poller.devices["Pi"]
+        pi.state.update(status="warning", alerts=["Disk / 93% full (limit 90%)"])
+        assert client.get("/api/down").json()["warnings"] == [{"name": "Pi", "alerts": ["Disk / 93% full (limit 90%)"]}]
+        assert client.get("/api/topology").status_code == 200
+    path = write(tmp_path, f"devices: []\nsystem: {{name: Pi, root: '{root}', alarm: false}}\n")
+    made.clear()
+    with TestClient(create_app(load_config(path), path)) as client:
+        made[0].poller.devices["Pi"].state.update(status="warning", alerts=["CPU at 99% (limit 90%)"])
+        assert client.get("/api/down").json()["warnings"] == []  # kept off the Home page

@@ -12,7 +12,7 @@
 <header>
   <h1><!--logo--><span id="site"><!--site--></span></h1>
   <p id="summary" role="status"></p>
-  <nav><button id="logout">Log out</button><a href="/">Home</a><a href="/nerd">Nerd Zone</a><a href="/network">Network</a><a href="/websites">Websites</a><a href="/traffic">Traffic</a><a href="/admin" aria-current=page>Admin</a></nav>
+  <nav><button id="logout">Log out</button><a href="/">Home</a><a href="/nerd">Nerd Zone</a><a href="/network">Network</a><a href="/websites">Websites</a><a href="/traffic">Traffic</a><a href="/server">Server</a><a href="/admin" aria-current=page>Admin</a></nav>
 </header>
 <main>
   <p id="message" class="message" role="status"></p>
@@ -46,9 +46,51 @@
         and tick Public Calendar, then copy its webcal:// link; for Google, the calendar's Settings › Integrate calendar › Secret address in iCal format.
         Anyone who has a link can read that calendar, so the links are kept in .env and never shown again. Calendars are read every 15 minutes.</p>
       <div id="calendars" class="tablewrap"></div></section>
+    <section id="system-section" class="panel pad"><h2>This server</h2>
+      <form id="system-form">
+        <label class="check"><input type="checkbox" name="enabled" checked> Watch the computer this app runs on (the Server page)</label>
+        <div class="fields">
+          <label>Name <input name="name" maxlength="60" placeholder="its own name" autocomplete="off"></label>
+          <label>Log <select name="journal"><option value="all">The whole system log</option><option value="homenms">Only this app's messages</option><option value="off">None</option></select></label>
+        </div>
+        <h3>Alert when</h3>
+        <div class="fields limits">
+          <label>CPU is over (%) <input name="cpu" type="number" min="1" max="100" step="any" placeholder="no alert"></label>
+          <label>Memory is over (%) <input name="memory" type="number" min="1" max="100" step="any" placeholder="no alert"></label>
+          <label>A disk is fuller than (%) <input name="disk" type="number" min="1" max="100" step="any" placeholder="no alert"></label>
+          <label>Temperature is over (°C) <input name="temperature" type="number" min="20" max="120" step="any" placeholder="no alert"></label>
+          <label>Network traffic is over (Mbit/s, either way) <input name="traffic" type="number" min="0.1" max="100000" step="any" placeholder="no alert"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="alarm" checked> Also show these on the Home page alarm</label>
+        <div class="buttons"><button class="action main">Save</button></div>
+      </form>
+      <p class="muted">Readings are taken every 30 seconds: CPU and network traffic are averages over that time, so a moment's burst won't set them off.
+        Leave a limit blank for no alert. Over a limit, the reading turns red on the Server page and its card in the Nerd Zone, and (if ticked) the Home page's alarm says so.
+        A Raspberry Pi slows itself down at 80 °C, so 75 is a useful warning.</p></section>
     <section class="panel pad"><div class="heading"><h2>Devices</h2><button id="add-device" class="action main">Add device</button></div><div id="devices" class="tablewrap"></div></section>
     <section class="panel pad"><div class="heading"><h2>Websites</h2><button id="add-website" class="action main">Add website</button></div>
       <p class="muted">Checked from here, shown on the Websites page.</p><div id="websites" class="tablewrap"></div></section>
+    <section id="cloudflare-section" class="panel pad"><div class="heading"><h2 class="with-mark"><span id="cloudflare-mark"></span>Cloudflare</h2></div>
+      <p class="muted">Visitor figures for your domains, read from Cloudflare every 5 minutes and shown on the Websites page. It only reads: nothing is changed in Cloudflare.</p>
+      <form id="cloudflare-form">
+        <div class="fields">
+          <label>Domains, one per line <textarea name="domains" rows="2" placeholder="example.com" autocomplete="off" spellcheck="false"></textarea></label>
+          <label>API token <input name="token" type="password" autocomplete="off" spellcheck="false"></label>
+          <label>Account email (only with a Global API Key) <input name="email" type="email" autocomplete="off" placeholder="leave blank for a token"></label>
+        </div>
+        <div class="buttons"><button class="action main">Save and read</button><button type="button" id="cloudflare-read" class="action">Read now</button><button type="button" id="cloudflare-off" class="action danger">Turn off</button></div>
+      </form>
+      <ul id="cloudflare-status" class="plain status-list"></ul>
+      <details class="help"><summary>Making an API token</summary>
+        <ol>
+          <li>In Cloudflare, open <b>My Profile → API Tokens</b> and choose <b>Create Token</b>, then <b>Create Custom Token</b>.</li>
+          <li>Give it a name, such as <i>Home network</i>, and these two permissions: <b>Zone · Analytics · Read</b> and <b>Zone · Zone · Read</b>.</li>
+          <li>Under <b>Zone Resources</b>, choose <b>Include · Specific zone</b> for each of your domains, or <b>All zones</b>.</li>
+          <li>Choose <b>Continue to summary</b>, then <b>Create Token</b>, and paste it here. Cloudflare shows it only once.</li>
+        </ol>
+        <p class="muted">A token like this can only read figures. The older <b>Global API Key</b> works too, with the account's email address,
+          but it can change anything in your account, so a token is safer. Both are kept in <code>.env</code> and never shown again.</p>
+      </details></section>
     <section class="panel pad"><div class="heading"><h2>Credentials</h2><button id="add-credential" class="action main">Add credential</button></div><div id="credentials" class="tablewrap"></div></section>
   </div>
 </main>
@@ -154,6 +196,7 @@
 
 <div id="tooltip" hidden></div>
 <script src="/static/common.js"></script>
+<script src="/static/vendors.js"></script>
 <script src="/static/admin.js"></script>
 </body>
 </html>

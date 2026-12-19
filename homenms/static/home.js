@@ -76,13 +76,22 @@ setInterval(loadWeather, 10 * 60 * 1000);
 const ALARM_NAMES = 3;
 let alarmKey = "";
 async function loadAlarm() {
-  let down;
-  try { down = (await api("/api/down")).down; } catch { return; }  // keep what's shown
-  const key = JSON.stringify(down.map(d => d.name));
+  let down, warnings;
+  try { ({ down, warnings = [] } = await api("/api/down")); } catch { return; }  // keep what's shown
+  const key = JSON.stringify([down.map(d => d.name), warnings]);
   if (key === alarmKey) return;  // unchanged: don't make a screen reader say it again
   alarmKey = key;
   $("alarm").hidden = false;
-  $("alarm").classList.toggle("calm", !down.length);
+  $("alarm").classList.toggle("calm", !down.length && !warnings.length);
+  // This computer over a limit: its first reading, briefly, linking to the Server page.
+  const brief = text => text.replace(/ \(limit [^)]*\)$/, "");
+  const server = warnings.map(w => el("a", { href: "/server", title: w.alerts.join("\n") },
+    `${w.name}: ${brief(w.alerts[0] || "over a limit")}${w.alerts.length > 1 ? ` (+${w.alerts.length - 1})` : ""}`));
+  if (!down.length && warnings.length) {
+    $("alarm").replaceChildren(el("span", { className: "bell", "aria-hidden": "true" }, "⚠️"), ...server);
+    $("alarm").title = warnings.flatMap(w => w.alerts.map(a => `${w.name}: ${a}`)).join("\n");
+    return;
+  }
   if (!down.length) {  // all well: say so, quietly
     $("alarm").replaceChildren(el("span", { className: "bell", "aria-hidden": "true" }, "✓"), "No alarms active");
     $("alarm").title = "Every device and website is answering";
@@ -94,7 +103,8 @@ async function loadAlarm() {
   const list = names.flatMap((a, i) => i === 0 ? [a] : [i === names.length - 1 && down.length <= ALARM_NAMES ? " and " : ", ", a]);
   const more = down.length - ALARM_NAMES;
   $("alarm").replaceChildren(el("span", { className: "bell", "aria-hidden": "true" }, "🚨"), ...list,
-    ...(more > 0 ? [el("a", { href: "/nerd" }, ` +${more} more`)] : []), down.length === 1 ? " is down" : " are down");
+    ...(more > 0 ? [el("a", { href: "/nerd" }, ` +${more} more`)] : []), down.length === 1 ? " is down" : " are down",
+    ...server.flatMap(a => [" · ", a]));
   $("alarm").title = `${down.map(d => d.name).join(", ")} ${down.length === 1 ? "is" : "are"} down`;  // in full, if it's cut short
 }
 loadAlarm();

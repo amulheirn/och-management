@@ -10,9 +10,10 @@ from .netgear import NetgearCollector
 from .ping import PingCollector
 from .sigenergy import SigenergyCollector
 from .snmp import SnmpCollector
+from .system import SystemCollector
 from .webos import WebOSCollector
 
 COLLECTORS = {"airport": AirportCollector, "cloud": CloudCollector, "fritzbox": FritzboxCollector, "ipp": IppCollector, "http": HttpCollector, "wifi": WifiCollector, "netgear": NetgearCollector, "ping": PingCollector, "sigenergy": SigenergyCollector,
-              "snmp": SnmpCollector, "webos": WebOSCollector}
+              "snmp": SnmpCollector, "system": SystemCollector, "webos": WebOSCollector}
 
 __all__ = ["Alert", "CheckResult", "Collector", "Metric", "COLLECTORS"]
