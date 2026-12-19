@@ -21,6 +21,11 @@ function render(data) {
   showSlideshow(data.slideshow);
   const checks = d => [d.ping && "ping", d.snmp && `SNMP (${d.snmp.credential})`, d.airport != null && "AirPort", d.sigenergy && "Sigenergy", d.netgear && "Netgear", d.fritzbox && "FRITZ!Box", d.webos && "LG TV", d.cloud && "Cloud link", d.wifi && "Wi-Fi presence",
     d.logs.length && `${d.logs.length} log${d.logs.length > 1 ? "s" : ""}`].filter(Boolean).join(", ");
+  // Shown in name order (the config file keeps its own order, which the dashboard starts from).
+  const order = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  const byName = list => [...list].sort((a, b) => order(a.name, b.name));
+  const page = d => d.link ? el("a", { href: d.link, target: "_blank", rel: "noopener noreferrer", title: d.link }, d.link.replace(/^https?:\/\//, "").replace(/\/$/, ""))
+    : el("span", { className: "muted" }, "None");
   const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map(h => el("th", {}, h))), ...rows.map(cells => el("tr", {}, ...cells.map(c => el("td", {}, c)))));
   const buttons = (name, edit, path) => el("div", { className: "buttons" },
     el("button", { className: "action", "aria-label": `Edit ${name}`, onclick: edit }, "Edit"),
@@ -28,17 +33,17 @@ function render(data) {
       if (!confirm(`Delete ${name}?`)) return;
       try { render(await call("DELETE", `${path}?${new URLSearchParams({ name })}`)); say("message", `Deleted ${name}.`, "ok"); } catch (error) { say("message", error.message); }
     } }, "Delete"));
-  $("devices").replaceChildren(config.devices.length ? table(["Name", "Type", "Address", "Checks", ""], config.devices.map(d =>
-    [d.name, TYPES[d.type], d.host, checks(d), buttons(d.name, () => editDevice(d), "/api/admin/devices")])) : el("p", { className: "muted" }, "None yet."));
-  $("websites").replaceChildren(data.websites.length ? table(["Name", "Address", "Checks", ""], data.websites.map(w =>
+  $("devices").replaceChildren(config.devices.length ? table(["Name", "Type", "Address", "Web page", "Checks", ""], byName(config.devices).map(d =>
+    [d.name, TYPES[d.type], d.host, page(d), checks(d), buttons(d.name, () => editDevice(d), "/api/admin/devices")])) : el("p", { className: "muted" }, "None yet."));
+  $("websites").replaceChildren(data.websites.length ? table(["Name", "Address", "Checks", ""], byName(data.websites).map(w =>
     [w.name, w.url, [w.expect && `must answer ${w.expect}`, `every ${w.poll_interval || 60}s`].filter(Boolean).join(", "),
       buttons(w.name, () => editWebsite(w), "/api/admin/websites")])) : el("p", { className: "muted" }, "None yet."));
   const since = t => t ? `, read at ${new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-  $("calendars").replaceChildren(data.calendars.length ? table(["Name", "From", "State", ""], data.calendars.map(c =>
+  $("calendars").replaceChildren(data.calendars.length ? table(["Name", "From", "State", ""], byName(data.calendars).map(c =>
     [c.name, c.kind || "–", c.error ? `✕ ${c.error}` : c.events != null ? `✓ ${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"}${since(c.fetched)}` : "Not read yet",
       buttons(c.name, () => editCalendar(c), "/api/admin/calendars")])) : el("p", { className: "muted" }, "None yet."));
-  $("credentials").replaceChildren(config.credentials.length ? table(["Name", "Type", "User", "Used by", ""], config.credentials.map(c =>
-    [c.name, c.version === "web" ? "Web password" : `SNMP v${c.version}`, c.username || "–", c.used_by.join(", ") || "–", buttons(c.name, () => editCredential(c), "/api/admin/credentials")])) : el("p", { className: "muted" }, "None yet."));
+  $("credentials").replaceChildren(config.credentials.length ? table(["Name", "Type", "User", "Used by", ""], byName(config.credentials).map(c =>
+    [c.name, c.version === "web" ? "Web password" : `SNMP v${c.version}`, c.username || "–", [...c.used_by].sort(order).join(", ") || "–", buttons(c.name, () => editCredential(c), "/api/admin/credentials")])) : el("p", { className: "muted" }, "None yet."));
 }
 
 // --- credentials ---
