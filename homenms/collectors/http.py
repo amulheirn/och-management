@@ -120,12 +120,13 @@ class HttpCollector(Collector):
         self.url = str(options.get("url") or f"https://{device.host}/")
         self.expect = options.get("expect")
         self.icons = Icons(config.database)
+        self.through: Optional[str] = None  # Cloudflare, when its servers answered last time
 
     async def poll(self) -> CheckResult:
         try:
             status, headers, body, cert, took = await asyncio.to_thread(fetch, self.url, PAGE_LIMIT)
         except Exception as exc:  # noqa: BLE001 - every failure means the same thing: not up
-            return CheckResult(ok=False, error=describe(exc))
+            return CheckResult(ok=False, error=describe(exc), facts={"Through": self.through} if self.through else {})
         result = CheckResult(ok=True, metrics=[Metric("http.latency", "Response time", round(took * 1000, 1), "ms")])
         result.facts["Address"] = self.url.split("://", 1)[-1].rstrip("/")
         result.facts["Answer"] = f"{status} {http.client.responses.get(status, '')}".strip()
@@ -135,6 +136,10 @@ class HttpCollector(Collector):
             result.facts["Sends you to"] = (target.path if same else f"{target.hostname}{target.path}")[:100] or "/"
         if headers.get("server"):
             result.facts["Server"] = headers["server"][:60]
+        # Cloudflare's servers stamp every answer they pass on with a CF-Ray: the site is behind its proxy.
+        self.through = "Cloudflare" if "cf-ray" in headers or headers.get("server", "").lower() == "cloudflare" else None
+        if self.through:
+            result.facts["Through"] = self.through
         wanted = int(self.expect) if self.expect else None
         if (wanted and status != wanted) or (not wanted and status >= 400):
             error = f"answered {result.facts['Answer']}" + (f", not {wanted}" if wanted else "")

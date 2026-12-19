@@ -62,24 +62,32 @@ function showAbout() {
 }
 
 // --- history ---
-function limitLine(data, value, unit) {
+function limitLine(data, value, unit, name = "Limit", color = "var(--critical)") {
   if (value == null) return [];
   const points = [];
   for (let t = Math.ceil(data.since / data.bucket) * data.bucket; t <= data.now; t += data.bucket) points.push([t, value]);
-  return [{ label: `Limit (${format(value, unit)})`, color: "var(--critical)", dashed: true, points }];
+  return [{ label: `${name} (${format(value, unit)})`, color, dashed: true, points }];
 }
 async function showGraphs() {
   const s = info.state, keys = new Set(s.metrics.map(m => m.key));
   const graphs = [];
-  if (keys.has("cpu")) graphs.push({ title: "CPU", unit: "%", series: [{ key: "cpu", label: "CPU", color: "var(--in)" }], limit: limitOf("cpu") });
-  if (keys.has("memory")) graphs.push({ title: "Memory", unit: "%", series: [{ key: "memory", label: "Memory", color: "var(--in)" },
-    ...(keys.has("swap") ? [{ key: "swap", label: "Swap", color: "var(--if6)" }] : [])], limit: limitOf("memory") });
+  // CPU and memory together, across the whole row, each in a colour of its own. The same limit for both is
+  // one red line; two different ones are drawn in their reading's colour, so you can tell which is which.
+  const busy = [["cpu", "CPU"], ["memory", "Memory"], ["swap", "Swap"]].map(([key, label], n) => ({ key, label, color: COLORS[n] }))
+    .filter(x => keys.has(x.key));
+  if (keys.has("cpu") || keys.has("memory")) {
+    const limited = busy.filter(x => x.key !== "swap" && limitOf(x.key) != null);
+    const same = limited.length === 2 && limitOf("cpu") === limitOf("memory");
+    graphs.push({ title: keys.has("cpu") && keys.has("memory") ? "CPU and memory" : keys.has("cpu") ? "CPU" : "Memory",
+      unit: "%", whole: true, series: busy,
+      limits: same ? [{ value: limitOf("cpu") }] : limited.map(x => ({ value: limitOf(x.key), name: `${x.label} limit`,
+        color: limited.length === 2 ? x.color : undefined })) });
+  }
   if (keys.has("temperature")) graphs.push({ title: "Temperature", unit: "°C", series: [{ key: "temperature", label: "Temperature", color: "var(--out)" }], limit: limitOf("temperature") });
-  if (keys.has("load")) graphs.push({ title: `Load (${info.details.cores} cores)`, unit: "", series: [{ key: "load", label: "Load, 1 minute", color: "var(--if2)" }] });
   const disks = s.metrics.filter(m => m.group === "storage");
   if (disks.length) graphs.push({ title: "Disks", unit: "%", series: disks.map((m, i) => ({ key: m.key, label: m.label, color: COLORS[i % COLORS.length] })), limit: limitOf("disk") });
   // Last, as it takes the whole row. Every connection on one graph: a colour each (kept by its place in the list, so it doesn't change with the range), out dashed.
-  if (s.interfaces.length) graphs.push({ title: "Network", unit: "bps", network: true,
+  if (s.interfaces.length) graphs.push({ title: "Network", unit: "bps", network: true, whole: true,
     series: s.interfaces.flatMap((i, n) => [
       { key: `if.${i.name}.in`, label: `${i.name} ↓ in`, color: COLORS[n % COLORS.length], name: i.name },
       { key: `if.${i.name}.out`, label: `${i.name} ↑ out`, color: COLORS[n % COLORS.length], dashed: true, name: i.name }]),
@@ -97,11 +105,11 @@ async function showGraphs() {
     // A traffic limit far above the traffic would squash it flat along the bottom: it's named instead.
     const peak = Math.max(0, ...series.flatMap(x => x.points.map(p => p[1])));
     const offTop = g.network && g.limit != null && peak < g.limit / 2;
-    if (!offTop) series.push(...limitLine(data, g.limit, g.unit));
+    if (!offTop) series.push(...(g.limits || [{ value: g.limit }]).flatMap(l => limitLine(data, l.value, g.unit, l.name, l.color)));
     const notes = [idle.length && `Nothing through ${idle.join(" or ")} in this time.`,
       offTop && `Nothing came near the limit (${format(g.limit, g.unit)} each way).`].filter(Boolean);
-    return el("article", { className: `card${g.network ? " network" : ""}` }, el("h3", {}, g.title), ...[legend(series)].filter(Boolean),
-      lineChart(series, { ...data, unit: g.unit, height: g.network ? 200 : 150, label: `${g.title}, last ${RANGES.find(r => r[0] === hours)[1]}` }),
+    return el("article", { className: `card${g.whole ? " whole" : ""}` }, el("h3", {}, g.title), ...[legend(series)].filter(Boolean),
+      lineChart(series, { ...data, unit: g.unit, height: g.whole ? 200 : 150, label: `${g.title}, last ${RANGES.find(r => r[0] === hours)[1]}` }),
       ...(notes.length ? [el("p", { className: "muted small" }, notes.join(" "))] : []));
   });
   $("graphs").replaceChildren(...boxes);

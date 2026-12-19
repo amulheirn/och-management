@@ -356,15 +356,28 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
 
     @app.get("/api/history")
     async def history(device: str, metric: List[str] = Query(..., max_length=50),
-                      hours: float = Query(24, gt=0, le=24 * 366)):
+                      hours: float = Query(24, gt=0, le=24 * 366), worst: List[str] = Query([], max_length=50)):
+        """Each metric averaged over buckets of time, or for those in worst (status: was it ever down?) the lowest."""
         runtime = running()
         if device not in runtime.poller.devices:
             raise HTTPException(404, "unknown device")
         # About 200 points per chart, but never finer than the polling interval.
         bucket = max(runtime.poller.devices[device].device.poll_interval, int(hours * 3600 / 200))
         now = int(time.time())
-        return {"now": now, "since": now - int(hours * 3600), "bucket": bucket,
-                "series": runtime.store.history(device, metric, now - int(hours * 3600), bucket)}
+        since = now - int(hours * 3600)
+        series = runtime.store.history(device, [m for m in metric if m not in worst], since, bucket)
+        series.update(runtime.store.history(device, [m for m in metric if m in worst], since, bucket, worst=True))
+        return {"now": now, "since": since, "bucket": bucket, "series": series}
+
+    @app.get("/api/availability")
+    async def availability(device: List[str] = Query(..., max_length=100)):
+        """How many of their checks devices (websites) answered over the last day, week and 30 days."""
+        runtime = running()
+        now = int(time.time())
+        return {"now": now, "devices": {
+            name: {str(hours): dict(zip(("checks", "up", "since"), runtime.store.availability(name, now - hours * 3600)))
+                   for hours in (24, 168, 720)}
+            for name in device if name in runtime.poller.devices}}
 
     @app.get("/api/cloudflare")
     async def cloudflare(hours: float = Query(24, gt=0, le=24 * 31)):

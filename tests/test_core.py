@@ -132,6 +132,34 @@ def test_history_buckets(tmp_path):
     assert store.history("d", ["status"], 0, 60, worst=True)["status"] == [[60, 0.0], [120, 2.0]]
 
 
+def test_availability(tmp_path):
+    store = Store(tmp_path / "t.db")
+    now = 1_000_000
+    for n, value in enumerate([2, 2, 0, 1, 3, 2]):  # up, up, down, warning (still answering), off (not counted), up
+        store.write("site", now - 600 + n * 60, {"status": value})
+    store.write("site", now - 10 * 86400, {"status": 0})
+    assert store.availability("site", now - 3600) == (5, 4, now - 600)
+    assert store.availability("site", now - 30 * 86400) == (6, 4, now - 10 * 86400)
+    assert store.availability("nothing", now - 3600) == (0, 0, None)
+
+
+def test_availability_and_worst_over_the_api(tmp_path, monkeypatch):
+    monkeypatch.setenv("NMS_TEST_KEY", "sekrit-key")
+    config = load_config(write(tmp_path, CONFIG))
+    with TestClient(create_app(config, tmp_path / "config.yaml")) as client:
+        store = Store(config.database)
+        bucket = 96 * 3600 // 200
+        t = (int(time.time()) - 2 * 86400) // bucket * bucket
+        store.write("fw", t + 10, {"status": 2, "x": 4})
+        store.write("fw", t + 20, {"status": 0, "x": 6})  # down once in that stretch of time
+        data = client.get("/api/availability", params={"device": ["fw", "nope"]}).json()
+        assert set(data["devices"]) == {"fw"} and set(data["devices"]["fw"]) == {"24", "168", "720"}
+        assert data["devices"]["fw"]["168"]["checks"] >= 2 and data["devices"]["fw"]["168"]["since"] == t + 10
+        series = client.get("/api/history", params={"device": "fw", "metric": ["status", "x"], "worst": ["status"], "hours": 96}).json()["series"]
+        assert [t, 0.0] in series["status"] and [t, 5.0] in series["x"]  # the worst status, the average reading
+        store.conn.close()
+
+
 def test_app_end_to_end(tmp_path, monkeypatch):
     """Unreachable device is reported down; syslog sent over UDP is searchable; no secrets leak."""
     monkeypatch.setenv("NMS_TEST_KEY", "sekrit-key")
@@ -578,6 +606,10 @@ def test_website_check(tmp_path):
                 self.send_response(302)
                 self.send_header("Location", "https://login.example.com/start")
                 self.end_headers()
+            elif self.path == "/proxied":
+                self.send_response(200)
+                self.send_header("CF-RAY", "8f00000000000000-LHR")
+                self.end_headers()
             elif self.path == "/challenged":
                 self.send_response(403)
                 self.send_header("cf-mitigated", "challenge")
@@ -614,6 +646,8 @@ def test_website_check(tmp_path):
     try:
         up = check("home", url=f"{base}/")
         assert up.ok and up.facts["Answer"] == "200 OK" and up.metrics[0].key == "http.latency"
+        assert "Through" not in up.facts
+        assert check("proxied", url=f"{base}/proxied").facts["Through"] == "Cloudflare"  # Cloudflare's stamp on its answers
         moved = check("moved", url=f"{base}/moved")  # a sign-in redirect still counts as up
         assert moved.ok and moved.facts["Sends you to"] == "login.example.com/start"
         strict = check("strict", url=f"{base}/moved", expect=200)

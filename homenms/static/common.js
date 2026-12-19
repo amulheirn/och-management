@@ -159,7 +159,10 @@ function lineChart(series, { unit, height, since, now, bucket, label, range }) {
       const at = start + (event.clientX - root.getBoundingClientRect().left - left) / (width - left - right) * (end - start);
       const ts = times.reduce((best, t) => Math.abs(t - at) < Math.abs(best - at) ? t : best);
       cross.setAttribute("x1", x(ts)); cross.setAttribute("x2", x(ts)); cross.setAttribute("visibility", "visible");
-      showTip(event, clock(ts, true), series.map(s => [format(s.points.find(p => p[0] === ts)?.[1] ?? (s.band ? 0 : null), s.unit ?? unit), s.label, s.color]));
+      showTip(event, clock(ts, true), series.map(s => {
+        const value = s.points.find(p => p[0] === ts)?.[1] ?? (s.band ? 0 : null), text = s.tip ? s.tip(value) : format(value, s.unit ?? unit);
+        return text == null ? null : [text, s.label, s.color];  // tip: what to say for a value, or null to say nothing
+      }).filter(Boolean));
     });
     root.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
     box.replaceChildren(root);

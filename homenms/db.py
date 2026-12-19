@@ -34,6 +34,13 @@ class Store:
             for metric in metrics
         }
 
+    def availability(self, device: str, since: int) -> Tuple[int, int, Optional[int]]:
+        """(checks, how many found it up, the first check's time) since then. Up includes warnings; off isn't counted."""
+        checks, up, first = self.conn.execute(
+            "SELECT COUNT(*), TOTAL(value IN (1, 2)), MIN(ts) FROM samples"
+            " WHERE device = ? AND metric = 'status' AND ts >= ? AND value IN (0, 1, 2)", (device, since)).fetchone()
+        return checks, int(up), first
+
     def daily_increase(self, device: str, metric: str, days: int, today: Optional[dt.date] = None) -> List[Tuple[str, Optional[float]]]:
         """How much a running total (pages printed) went up on each of the last days, by local day.
 

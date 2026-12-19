@@ -7,6 +7,13 @@ const tiles = new Map();  // id -> { id, rank, node, title, body, ... }
 const ROW_GAP = 16, COLUMN = 310;
 const saveLayout = () => localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
 const tileName = tile => tile.title.querySelector(".name")?.textContent || tile.id;
+// Logs have a section of their own, under a rule below the rest: each section is arranged on its own.
+const LOGS = "log/";
+const gridFor = id => (id.startsWith(LOGS) && $("log-tiles")) || $("tiles");
+function showSections() {
+  const section = $("log-section");
+  if (section) section.hidden = ![...tiles.values()].some(t => t.id.startsWith(LOGS) && !layout.hidden[t.id]);
+}
 const heights = new ResizeObserver(entries => {
   for (const { target } of entries) if (target.offsetHeight) target.style.gridRowEnd = `span ${Math.ceil(target.offsetHeight) + ROW_GAP}`;
 });
@@ -67,6 +74,7 @@ function applyTile(tile, save = true) {
   buttons.wider.hidden = width >= widest(tile);
   if (save) saveLayout();
   updateMenu();
+  showSections();
 }
 function removeTiles(prefix, keep) {
   for (const [id, tile] of tiles) if (id.startsWith(prefix) && !keep.includes(id)) {
@@ -75,18 +83,24 @@ function removeTiles(prefix, keep) {
     tiles.delete(id);
     updateMenu();
   }
+  showSections();
 }
 function arrange() {
   const place = tile => {
     const i = [tile.id, ...tile.like].map(id => layout.order.indexOf(id)).find(found => found >= 0);
     return i ?? 1e6 + tile.rank;
   };
-  const wanted = [...tiles.values()].sort((a, b) => place(a) - place(b)).map(t => t.node);
+  const wanted = [...tiles.values()].sort((a, b) => place(a) - place(b));
   // Only touch nodes that are out of place, so focus and scroll positions survive.
-  wanted.forEach((node, i) => { if ($("tiles").children[i] !== node) $("tiles").insertBefore(node, $("tiles").children[i] ?? null); });
+  for (const grid of new Set(wanted.map(t => gridFor(t.id)))) {
+    wanted.filter(t => gridFor(t.id) === grid).forEach(({ node }, i) => {
+      if (grid.children[i] !== node) grid.insertBefore(node, grid.children[i] ?? null);
+    });
+  }
+  showSections();
 }
 function moveTile(tile, target, after) {
-  const order = [...$("tiles").children].map(n => n.dataset.tile).filter(id => id !== tile.id);
+  const order = [...$("tiles").children, ...($("log-tiles")?.children ?? [])].map(n => n.dataset.tile).filter(id => id !== tile.id);
   order.splice(order.indexOf(target) + (after ? 1 : 0), 0, tile.id);
   layout.order = order;
   saveLayout();
@@ -98,7 +112,7 @@ function wireDrag(tile) {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const shown = [...$("tiles").children].filter(n => !n.hidden), next = shown[shown.indexOf(tile.node) + step];
+    const shown = [...tile.node.parentNode.children].filter(n => !n.hidden), next = shown[shown.indexOf(tile.node) + step];
     if (next) { moveTile(tile, next.dataset.tile, step > 0); handle.focus(); tile.node.scrollIntoView({ block: "nearest" }); }
   });
   handle.addEventListener("pointerdown", event => {
@@ -112,7 +126,7 @@ function wireDrag(tile) {
       if (e.clientY < 60) scrollBy(0, -15); else if (e.clientY > innerHeight - 60) scrollBy(0, 15);
       clear();
       target = document.elementFromPoint(e.clientX, e.clientY)?.closest(".tile") ?? null;
-      if (target === tile.node) target = null;
+      if (target === tile.node || target?.parentNode !== tile.node.parentNode) target = null;  // within its own section
       if (!target) return;
       const box = target.getBoundingClientRect();
       after = e.clientX > box.left + box.width / 2;

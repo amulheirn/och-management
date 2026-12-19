@@ -55,7 +55,9 @@ This software is offered under GPL-3.0-or-later terms.  Use at your own risk - t
 - **Nerd Zone**: the dashboard, at `/nerd`. Drag a tile by its handle (or focus the handle and use the arrow keys). Tiles can
   also be widened (logs up to four columns), minimised or hidden. The layout is remembered by each
   browser. Access points and switches share
-  the LAN Infrastructure tile, and cameras share the Cameras tile (when there are two or more).
+  the LAN Infrastructure tile, and cameras share the Cameras tile (when there are two or more). The
+  devices' logs have a section of their own, under a line below the cards; tiles move within their own section.
+  On every page, the site's name at the top left goes back to Home.
 - **Network**: a 3D map of how everything connects, from the internet down to each Wi-Fi client, with
   the traffic on every cable. Drag the background to turn it round and look from another side (or use
   the arrow keys, or tick Spin); nearer pieces are bigger, farther ones fainter, and a faint ring marks
@@ -291,7 +293,12 @@ on the card.
 ## Websites
 
 Web pages listed under `websites:` (or added on the Admin page) are checked from here and shown
-on the Websites page with their icon, up or down, and response times when clicked. A redirect
+on the Websites page with their icon, how often they answered over the last 30 days (their
+*availability*), how long they took to answer, and up or down. Click one for its availability over
+the last day, week and 30 days, and its response times, with the times it was down shaded. A site
+whose answers come through Cloudflare (they carry Cloudflare's `CF-Ray` stamp) shows the Cloudflare
+cloud by its name. Availability is the share of checks it answered, so it's only as fine as the
+checks: one a minute can't see an outage shorter than that. A redirect
 counts as up, which suits pages behind a sign-in such as Cloudflare Access; add `expect: 200`
 to require the page itself. Certificates running out within 14 days raise a warning.
 
@@ -469,8 +476,9 @@ links:
 average), memory and swap in use, the temperature, traffic on each network card, and how full each disk
 is, network shares included. A share that stops answering (the NAS asleep, say) is marked *not
 answering* rather than holding the page up, and isn't asked again until it answers. On a Raspberry Pi
-the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest;
-all the network cards share one graph, a colour each, with what they send dashed.
+the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest.
+CPU, memory and swap share one graph; all the network cards share another, a colour each, with what
+they send dashed.
 
 Below them is the **system log** (`journalctl`), as on the Nerd Zone's log tiles: search it, pick the
 levels to show, and it follows new lines as they come. Without systemd (on a Mac, say) it shows this
