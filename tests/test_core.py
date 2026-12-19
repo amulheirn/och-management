@@ -1239,7 +1239,7 @@ def test_down_alarm_lists_what_is_down(tmp_path, monkeypatch):
 FRITZ_LOG = "19.12.26 11:22:33 Internet connection established successfully.\n19.12.26 11:22:01 DSL synchronization failed.\n18.12.26 09:00:00 FRITZ!Box started."
 
 
-def fake_fritzbox(password="right-pass"):
+def fake_fritzbox(password="right-pass", settings=True):
     """A stand-in FRITZ!Box: UPnP status for anyone, TR-064 behind digest login as the real one does."""
     import hashlib as h
     import http.server
@@ -1263,8 +1263,20 @@ def fake_fritzbox(password="right-pass"):
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+            if self.path.startswith("/upnp/") and action != "X_AVM-DE_GetCurrentUser" and not settings:
+                fault = (b'<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>'
+                         b'<detail><UPnPError><errorCode>606</errorCode><errorDescription>Action Not Authorized</errorDescription>'
+                         b'</UPnPError></detail></s:Fault></s:Body></s:Envelope>')
+                self.send_response(500)
+                self.send_header("Content-Length", str(len(fault)))
+                self.end_headers()
+                self.wfile.write(fault)
+                return
             calls["bytes"] += 7_500_000
+            rights = "<rights><path>BoxAdmin</path><access>none</access><path>HomeAuto</path><access>readwrite</access></rights>"
             values = {
+                "X_AVM-DE_GetCurrentUser": {"X_AVM-DE_CurrentUsername": "homenms",
+                                            "X_AVM-DE_CurrentUserRights": rights.replace("<", "&lt;").replace(">", "&gt;")},
                 "GetCommonLinkProperties": {"WANAccessType": "DSL", "PhysicalLinkStatus": "Up",
                                             "Layer1UpstreamMaxBitRate": 14380000, "Layer1DownstreamMaxBitRate": 78136000},
                 "GetAddonInfos": {"X_AVM_DE_TotalBytesReceived64": calls["bytes"], "X_AVM_DE_TotalBytesSent64": calls["bytes"] // 10},
@@ -1338,6 +1350,17 @@ devices:
         asyncio.run(wrong.poll())
         assert calls["secret"] - before == tried
         wrong.close()
+
+        monkeypatch.setenv("NMS_FRITZ_PASSWORD", "right-pass")
+        server.shutdown()
+        server, calls = fake_fritzbox(settings=False)  # signed in, but without the FRITZ!Box Settings right
+        limited = FritzboxCollector(box, {**box.checks["fritzbox"], "port": server.server_address[1]}, config)
+        result = asyncio.run(limited.poll())
+        [alert] = [a.text for a in result.alerts]
+        assert "model and event log or line details" in alert and "signed in as homenms, who may use: Smart Home." in alert
+        assert "tick \"FRITZ!Box Settings\"" in alert and "sync.down" in {m.key for m in result.metrics}
+        limited.close()
+        port = server.server_address[1]
 
         no_password = FritzboxCollector(box, {"port": port}, config)
         result = asyncio.run(no_password.poll())

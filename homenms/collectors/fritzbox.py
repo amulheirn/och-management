@@ -23,6 +23,10 @@ STATUS = ("/igdupnp/control/WANCommonIFC1", "urn:schemas-upnp-org:service:WANCom
 CONNECTION = ("/igdupnp/control/WANIPConn1", "urn:schemas-upnp-org:service:WANIPConnection:1")
 DSL = ("/upnp/control/wandslifconfig1", "urn:dslforum-org:service:WANDSLInterfaceConfig:1")
 DEVICE = ("/upnp/control/deviceinfo", "urn:dslforum-org:service:DeviceInfo:1")
+SECURITY = ("/upnp/control/lanconfigsecurity", "urn:dslforum-org:service:LANConfigSecurity:1")
+# What a FRITZ!Box user may do, by the names on its FRITZ!Box Users page.
+RIGHTS = {"BoxAdmin": "FRITZ!Box Settings", "Phone": "Voice messages, faxes and call list", "Dial": "Dialling",
+          "NAS": "NAS content", "HomeAuto": "Smart Home", "App": "Apps", "VPN": "VPN"}
 LOG_LABEL = "Event log"
 LOG_LINE = re.compile(r"^(\d\d)\.(\d\d)\.(\d\d) (\d\d):(\d\d):(\d\d) (.+)$")
 TROUBLE = re.compile(r"fail|error|lost|interrupt|abort|time-?out|not |no |unable|denied|blocked|disconnect|resync|fehl|abbr|gestört", re.I)
@@ -30,6 +34,10 @@ TROUBLE = re.compile(r"fail|error|lost|interrupt|abort|time-?out|not |no |unable
 
 class Rejected(Exception):
     """The box turned the user name or password down."""
+
+
+class NotAllowed(OSError):
+    """Signed in, but the box doesn't let this user do that (its error 606, "Action Not Authorized")."""
 
 
 def envelope(action: str, service: str) -> bytes:
@@ -108,6 +116,8 @@ class FritzboxCollector(Collector):
             if exc.code == 401:
                 raise Rejected() from None
             body = exc.read(20_000)
+            if re.search(rb"<errorCode>\s*606\s*<", body) or b"Not Authorized" in body:
+                raise NotAllowed(action) from None
             detail = re.search(rb"<errorDescription>([^<]*)", body)
             raise OSError(f"the box said {exc.code} to {action}" + (f" ({detail.group(1).decode(errors='replace')})" if detail else ""))
 
@@ -167,28 +177,60 @@ class FritzboxCollector(Collector):
         return result
 
     async def _private(self, result: CheckResult, up: bool) -> None:
-        """What needs the FRITZ!Box user: line quality, errors, model and firmware, and the event log."""
+        """What needs the FRITZ!Box user: line quality, errors, model and firmware, and the event log.
+        Each is read by itself, so one the user may not read doesn't stop the others."""
         if self.rejected:  # trying again every minute would lock the user out for longer each time
             result.alerts.append(Alert("The FRITZ!Box turned down the user name or password. Save them again on the Admin page to retry"))
             return
+        refused: List[str] = []
         try:
-            info = await self.call(DEVICE, "GetInfo", secret=True)
-            if info.get("ModelName"):
-                result.facts["Model"] = info["ModelName"]
-            if info.get("SoftwareVersion"):
-                result.facts["Firmware"] = f"FRITZ!OS {info['SoftwareVersion']}"
-            if number(info, "UpTime"):
-                result.facts["Uptime"] = duration(number(info, "UpTime"))
-            if up:
-                line = await self.call(DSL, "GetInfo", secret=True)
-                totals = await self.call(DSL, "GetStatisticsTotal", secret=True)
-                self._line(result, line, totals)
-            self._log(info.get("DeviceLog") or "")
+            for what, read in (("model and event log", self._device), ("line details", self._dsl if up else None)):
+                if read is None:
+                    continue
+                try:
+                    await read(result)
+                except NotAllowed:
+                    refused.append(what)
+                except (OSError, ET.ParseError) as exc:
+                    result.alerts.append(Alert(f"No {what}: {exc}"))
+            if refused:
+                result.alerts.append(Alert(f"The FRITZ!Box won't give its {' or '.join(refused)} to this user. {await self._who()}"))
         except Rejected:
             self.rejected = True
             result.alerts.append(Alert("The FRITZ!Box turned down the user name or password. Save them again on the Admin page to retry"))
-        except (OSError, ET.ParseError) as exc:
-            result.alerts.append(Alert(f"No line details: {exc}"))
+
+    async def _device(self, result: CheckResult) -> None:
+        info = await self.call(DEVICE, "GetInfo", secret=True)
+        if info.get("ModelName"):
+            result.facts["Model"] = info["ModelName"]
+        if info.get("SoftwareVersion"):
+            result.facts["Firmware"] = f"FRITZ!OS {info['SoftwareVersion']}"
+        if number(info, "UpTime"):
+            result.facts["Uptime"] = duration(number(info, "UpTime"))
+        self._log(info.get("DeviceLog") or "")
+
+    async def _dsl(self, result: CheckResult) -> None:
+        line = await self.call(DSL, "GetInfo", secret=True)
+        totals = await self.call(DSL, "GetStatisticsTotal", secret=True)
+        self._line(result, line, totals)
+
+    async def _who(self) -> str:
+        """Who the box says the app is signed in as, and what that user may do: so the fix is plain."""
+        if not self.user:
+            return "The credential has no user name: add the FRITZ!Box user's name to it on the Admin page."
+        try:
+            me = await self.call(SECURITY, "X_AVM-DE_GetCurrentUser", secret=True)
+        except (OSError, ET.ParseError, Rejected):
+            me = {}
+        name = me.get("X_AVM-DE_CurrentUsername") or self.user
+        rights = re.findall(r"<path>([^<]*)</path>\s*<access>([^<]*)</access>",
+                            (me.get("X_AVM-DE_CurrentUserRights") or "").replace("&lt;", "<").replace("&gt;", ">"))
+        allowed = [RIGHTS.get(path, path) for path, access in rights if access.lower() != "none"]
+        fix = (f"On the FRITZ!Box, under System → FRITZ!Box Users, edit {name} and tick \"FRITZ!Box Settings\""
+               " (if you've just added the user, confirm it on the box first).")
+        if not me:
+            return fix
+        return f"It is signed in as {name}, who may use: {', '.join(allowed) or 'nothing'}. {fix}"
 
     def _line(self, result: CheckResult, line: Dict[str, str], totals: Dict[str, str]) -> None:
         for way, side in (("down", "Downstream"), ("up", "Upstream")):
