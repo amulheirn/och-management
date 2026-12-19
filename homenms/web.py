@@ -586,6 +586,23 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
     async def change_calendar(data: Dict[str, Any] = Body()):
         return await calendar_saved(lambda e: e.set_calendar(data, create=False))
 
+    @api.post("/calendars/test")
+    async def test_calendar(data: Dict[str, Any] = Body()):
+        """Fetch a calendar's link now and say what came back. A blank link tests the one saved."""
+        runtime = running()
+        url = str(data.get("url") or "").strip()
+        saved = dict(runtime.config.calendars).get(str(data.get("original") or data.get("name") or ""))
+        if not url:
+            if not saved:
+                raise HTTPException(400, "paste the calendar's private iCal link to test it")
+            url = saved
+        elif not url.lower().startswith(("https://", "http://", "webcal://")):
+            raise HTTPException(400, "the link should start with https:// or webcal://: copy it from the calendar's sharing settings")
+        report = await runtime.calendars.test(url)
+        if url in dict(runtime.config.calendars).values():
+            runtime.calendars.forget(url)  # so the Home page reads it afresh too
+        return report
+
     @api.delete("/calendars")
     async def remove_calendar(name: str):
         return await edit(lambda e: e.delete_calendar(name))

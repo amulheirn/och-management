@@ -16,11 +16,6 @@
 </header>
 <main class="home">
   <div class="left">
-  <section id="calendar" class="panel calendar" aria-labelledby="calendar-title" hidden>
-      <h2 id="calendar-title">Today</h2>
-      <ul id="events" class="events"></ul>
-      <p id="calendar-note" class="note muted" role="status"></p>
-  </section>
   <figure id="frame" class="frame panel">
     <img id="backdrop" alt="" aria-hidden="true">
     <img id="photo" alt="">
@@ -43,10 +38,16 @@
   </section>
   </div>
   <div class="side">
-    <section class="panel clock" aria-label="Time">
-      <p id="greeting" class="greeting"></p>
-      <p id="time" class="time"></p>
-      <p id="date" class="date"></p>
+    <section class="panel clock" aria-label="Time and today's plans">
+      <div class="now-time">
+        <p id="time" class="time"></p>
+        <div><p id="greeting" class="greeting"></p><p id="date" class="date"></p></div>
+      </div>
+      <div id="calendar" class="calendar" hidden>
+        <h2 id="calendar-title">Today</h2>
+        <ul id="events" class="events" aria-labelledby="calendar-title"></ul>
+        <p id="calendar-note" class="note muted" role="status"></p>
+      </div>
     </section>
     <section class="panel weather" aria-labelledby="weather-title">
       <h2 id="weather-title" class="sr-only">Weather</h2>

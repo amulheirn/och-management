@@ -209,9 +209,38 @@ function editCalendar(c) {
   cal.elements.url.placeholder = c ? "Unchanged" : "webcal://… or https://…";
   $("calendar-dialog").showModal();
 }
+const readCalendar = () => ({ original: editing?.name, name: cal.elements.name.value.trim(), url: cal.elements.url.value.trim() });
+// What the link answered, line by line.
+function calendarReport(r) {
+  const who = /icloud\.com$/.test(r.host || "") ? "Apple" : /google\.com$/.test(r.host || "") ? "Google" : r.host || "The server";
+  const a = r.answer, lines = [];
+  const at = e => e.all_day ? "all day" : new Date(e.start * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (a) {
+    const size = a.bytes == null ? "" : a.bytes < 2048 ? `, ${a.bytes} bytes` : `, ${Math.round(a.bytes / 1024).toLocaleString()} KB`;
+    lines.push(`${a.status < 400 ? "✓" : "✕"} ${who} answered HTTP ${a.status} ${a.reason || ""}${a.type ? `, ${a.type}` : ""}${size}`
+      + `${a.ms != null ? ` in ${a.ms} ms` : ""}${a.moved_to ? ` (passed on to ${a.moved_to})` : ""}`);
+  }
+  if (r.error) lines.push(`✕ ${r.error[0].toUpperCase()}${r.error.slice(1)}${/[?.!)]$/.test(r.error) ? "" : "."}`);
+  if (r.starts) lines.push(`It starts: ${r.starts}`);
+  if (r.ok) {
+    lines.push(`✓ It's a calendar with ${r.events.toLocaleString()} event${r.events === 1 ? "" : "s"}${r.repeating ? `, ${r.repeating} of them repeating` : ""}.`);
+    lines.push(r.today.length ? `Today: ${r.today.map(e => `${at(e)} ${e.title}`).join(" · ")}` : "Nothing on it today.");
+    if (r.next) lines.push(`Next after today: ${new Date(`${r.next.date}T12:00`).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${at(r.next)} ${r.next.title}`);
+    else if (!r.today.length) lines.push("Nothing on it in the next 60 days either: is it the right calendar?");
+  }
+  return lines.join("\n");
+}
+$("test-calendar").addEventListener("click", async () => {
+  $("test-calendar").disabled = true;
+  say("calendar-message", "Reading the calendar…", "warn");
+  try {
+    const report = await call("POST", "/api/admin/calendars/test", readCalendar());
+    say("calendar-message", calendarReport(report), report.ok ? "ok" : "");
+  } catch (error) { say("calendar-message", error.message); } finally { $("test-calendar").disabled = false; }
+});
 cal.addEventListener("submit", async event => {
   event.preventDefault();
-  const data = { original: editing?.name, name: cal.elements.name.value.trim(), url: cal.elements.url.value.trim() };
+  const data = readCalendar();
   const button = cal.querySelector("[type=submit]");
   button.disabled = true;
   say("calendar-message", "Reading the calendar…", "warn");

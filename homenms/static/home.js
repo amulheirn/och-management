@@ -28,7 +28,6 @@ function advice(w) {
   const today = w.today || {}, code = today.code ?? w.now.code;
   if ([71, 73, 75, 77, 85, 86].includes(code)) return "Snow today! Hats and gloves ⛄";
   if (code >= 95) return "Thunder about: stay cosy indoors ⚡";
-  if ((today.rain ?? 0) >= 60) return "Take an umbrella today ☂️";
   if ((today.low ?? 99) <= 1) return "Frosty: wrap up warm 🧣";
   if ((w.now.wind ?? 0) >= 30) return "Very windy: hold on to your hat 💨";
   if ((today.high ?? 0) >= 24) return "Warm one: sun cream and water 🧴";
@@ -63,10 +62,9 @@ function showWeather(w) {
       el("span", { className: "icon", role: "img", "aria-label": d.text }, d.icon),
       el("span", { className: "t" }, `${degrees(d.high)} `, el("span", { className: "muted" }, degrees(d.low))),
       el("span", { className: "rain" }, d.rain >= 20 ? `💧${d.rain}%` : ""))));
-  const sun = today.sunrise ? el("p", { className: "sun muted" }, `Sunrise ${today.sunrise} · Sunset ${today.sunset}`) : null;
   const updated = timeFormat.format(new Date(w.updated * 1000));
-  box.replaceChildren(now, el("p", { className: "facts" }, facts), tip ? el("p", { className: "tip" }, tip) : null, hours, days, sun,
-    el("p", { className: "source muted" }, w.stale ? `Last forecast at ${updated}: can't get a newer one just now` : `Forecast by Open-Meteo, ${updated}`));
+  box.replaceChildren(...[now, el("p", { className: "facts" }, facts), tip && el("p", { className: "tip" }, tip), hours, days,
+    w.stale && el("p", { className: "source muted" }, `Last forecast at ${updated}: can't get a newer one just now`)].filter(Boolean));
 }
 
 async function loadWeather() {
@@ -130,11 +128,13 @@ function showAgenda() {
   $("calendar-note").textContent = notes.filter(Boolean).join(" ");
 }
 async function loadAgenda() {
-  try { agenda = await api("/api/calendar"); } catch { /* keep what's shown; try again later */ }
+  try { agenda = await api("/api/calendar"); } catch {
+    if (agenda?.enabled) agenda = { ...agenda, problems: [{ calendar: "the calendar", error: "the app isn't answering just now" }] };
+  }
   showAgenda();
 }
 loadAgenda();
-setInterval(loadAgenda, 5 * 60 * 1000);
+setInterval(loadAgenda, 2 * 60 * 1000);  // the app reads each calendar at most every 15 minutes, so this costs nothing
 setInterval(showAgenda, 30 * 1000);  // events drop off as they finish
 
 // --- photos ---

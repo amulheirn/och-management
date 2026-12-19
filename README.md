@@ -50,7 +50,7 @@ This software is offered under GPL-3.0-or-later terms.  Use at your own risk - t
 
 ## Pages
 
-- **Home**: the family page, at `/`: a big clock, today's calendar, the weather, a photo from the NAS that changes
+- **Home**: the family page, at `/`: a clock, today's calendar, the weather, a photo from the NAS that changes
   every hour, a gauge of the electricity the house is using, and a blinking alarm when anything is down. See *The Home page* below.
 - **Nerd Zone**: the dashboard, at `/nerd`. Drag a tile by its handle (or focus the handle and use the arrow keys). Tiles can
   also be widened (logs up to four columns), minimised or hidden. The layout is remembered by each
@@ -89,8 +89,8 @@ The Admin page edits `config.yaml`, keeping your comments, and leaves the previo
 
 ## The Home page
 
-The front page is for everyone in the house: the time and date, today's weather and the next few
-hours and days, a line of advice when it's worth giving one (an umbrella, a frost, snow), and a photo.
+The front page is for everyone in the house: the time and date with today's calendar beneath, today's weather
+and the next few hours and days, a line of advice when it's worth giving one (a frost, snow), and a photo.
 Everything else is in the **Nerd Zone**. On a tablet, **Full screen** hides the menus; tap the clock
 or use the browser's own gesture to leave it.
 
@@ -108,7 +108,7 @@ page), which flashes when you arrive. It goes away by itself once the thing is b
 merely switched off (a sleeping printer, the TV) doesn't count, and the blinking stops for anyone
 whose device asks for reduced motion.
 
-**Today's calendar**: the events still to come today, from one or more calendars, such as the
+**Today's calendar**, under the clock: the events still to come today, from one or more calendars, such as the
 family's shared Apple calendar and someone's Google one. Whole-day events come first, then each by its
 start time; one that's under way says *Now*, and each drops off when it ends. With more than one
 calendar, a coloured dot and the calendar's name say whose each is. Repeating events, moved or
@@ -119,6 +119,11 @@ calendars*. Each is read through its private iCal link:
   the `webcal://` link. (On an iPhone: Calendars › ⓘ beside the calendar › Public Calendar › Share Link.)
 - **Google**: Google Calendar on the web › the calendar's *Settings and sharing* › *Integrate
   calendar* › *Secret address in iCal format*.
+
+**Test now**, in the calendar's Edit box, reads the link straight away and says what came back: the
+HTTP answer (such as `200 OK, text/calendar, 48 KB in 300 ms`), how many events the calendar holds,
+what's on today and the next thing after today, or why it couldn't be read (no longer shared, a
+sign-in page instead of a calendar, no internet). Leave the link blank to test the one saved.
 
 Anyone who has one of these links can read that calendar (but not change it), so treat it like a
 password: it's kept in `.env`, never shown again on the Admin page, and never written to the log. Apple's

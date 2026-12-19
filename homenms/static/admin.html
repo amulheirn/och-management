@@ -105,9 +105,10 @@
       <label>Name <input name="name" required maxlength="60" placeholder="Family"></label>
       <label>Private iCal link <input name="url" type="password" maxlength="2000" placeholder="webcal://… or https://…" spellcheck="false" autocomplete="off"></label>
     </div>
-    <p class="muted">The name shows beside its events when there's more than one calendar.</p>
+    <p class="muted">The name shows beside its events when there's more than one calendar. <b>Test now</b> reads the link straight away and says what came back
+      (with the link left blank, the one saved).</p>
     <p id="calendar-message" class="message" role="alert"></p>
-    <div class="buttons"><button type="submit" class="action main">Save</button></div>
+    <div class="buttons"><button type="submit" class="action main">Save</button><button type="button" id="test-calendar" class="action">Test now</button></div>
   </form>
 </dialog>
 

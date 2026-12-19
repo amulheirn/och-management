@@ -1074,6 +1074,9 @@ def test_calendar_events_on_a_day(monkeypatch):
         party = next(e for e in on_day(events, dt.date(2026, 12, 19)) if e["title"] == "Party")
         assert party["end"] - party["start"] == 3 * 3600 and party["location"] == "12 High St"
         assert web_address("webcal://p01-caldav.icloud.com/published/2/x") == "https://p01-caldav.icloud.com/published/2/x"
+        broken = parse(FAMILY_ICS.replace("RRULE:FREQ=WEEKLY;BYDAY=TU,SA", "RRULE:FREQ=WEEKLY;BYDAY=XX"))
+        assert ("18:30", "Swimming (moved)") in [(dt.datetime.fromtimestamp(e["start"]).strftime("%H:%M"), e["title"])
+                                                 for e in on_day(broken, dt.date(2026, 12, 19))]  # one bad rule doesn't blank the day
         assert parse("not a calendar") == [] and parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:no start\r\nEND:VEVENT\r\nEND:VCALENDAR") == []
     finally:
         monkeypatch.delenv("TZ")
@@ -1092,6 +1095,14 @@ def fake_calendar_server():
             asked.append(self.path)
             if self.path.startswith("/gone"):
                 self.send_error(404)
+                return
+            if self.path.startswith("/page"):
+                body = b"<!DOCTYPE html>\n<html><body>Sign in</body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             today = time.strftime("%Y%m%d")
             body = (FAMILY_ICS if self.path.startswith("/family") else
@@ -1146,6 +1157,16 @@ def test_calendars_on_the_home_page(tmp_path):
             assert client.get("/api/calendar").json()["problems"][0]["calendar"] == "Family"
             listing = client.put("/api/admin/calendars", json={"original": "Kids' clubs", "name": "Clubs", "url": ""}).json()
             assert [c["name"] for c in listing["calendars"]] == ["Family", "Clubs"]  # renamed, link kept
+            report = client.post("/api/admin/calendars/test", json={"original": "Clubs", "name": "Clubs", "url": ""}).json()
+            assert report["ok"] and report["answer"]["status"] == 200 and report["answer"]["type"] == "text/calendar"
+            assert report["events"] == 1 and report["today"][0]["title"] == "Football" and "clubs.ics" not in str(report)
+            report = client.post("/api/admin/calendars/test", json={"name": "New", "url": f"{base}/gone.ics"}).json()
+            assert not report["ok"] and report["answer"]["status"] == 404 and "no calendar at that link" in report["error"]
+            report = client.post("/api/admin/calendars/test", json={"name": "New", "url": f"{base}/page.html"}).json()
+            assert not report["ok"] and "text/html" in report["error"] and report["starts"] == "<!DOCTYPE html>"
+            report = client.post("/api/admin/calendars/test", json={"name": "New", "url": "http://127.0.0.1:1/x.ics"}).json()
+            assert not report["ok"] and "couldn't reach" in report["error"]
+            assert client.post("/api/admin/calendars/test", json={"name": "New", "url": ""}).status_code == 400
             client.delete("/api/admin/calendars", params={"name": "Family"})
             listing = client.delete("/api/admin/calendars", params={"name": "Clubs"}).json()
             assert listing["calendars"] == [] and client.get("/api/calendar").json() == {"enabled": False}

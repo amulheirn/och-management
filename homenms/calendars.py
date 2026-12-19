@@ -10,8 +10,11 @@ import functools
 import logging
 import os
 import re
+import socket
+import ssl
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -291,29 +294,47 @@ def on_day(events: List[Event], day: dt.date) -> List[Dict[str, Any]]:
     changed = {(e.uid, _key(e.replaces)) for e in events if e.replaces is not None}
     result = []
     for event in events:
-        if event.cancelled:
-            continue  # a cancelled occurrence has already taken its original out, through changed
-        if event.rule and event.replaces is None:
-            starts = [s for s in _starts(event, first, last) if (event.uid, _key(s)) not in changed]
-        elif event.replaces is None:
-            skipped = {_key(m) for m in event.skipped}
-            starts = [m for m in [event.start, *event.extra] if _key(m) not in skipped]
-        else:
-            starts = [event.start]
-        length = event.end - event.start
-        for start in starts:
-            begins, ends = _span(start, start + length)
-            if ends <= begins:
-                ends = begins + dt.timedelta(minutes=1)  # a moment, such as a reminder: still worth showing
-            if begins < last and ends > first:
-                whole = event.all_day or (begins <= first and ends >= last)
-                result.append({"title": event.title, "location": event.location, "all_day": whole,
-                               "start": int(begins.timestamp()), "end": int(ends.timestamp())})
+        try:
+            result += _occurrences(event, first, last, changed)
+        except Exception as exc:  # something in one event this doesn't follow: leave that event out, not the calendar
+            log.debug("calendar: skipped an event: %r", exc)
     unique = {(e["title"], e["start"], e["end"]): e for e in result}  # the same event on two calendars, or listed twice
     return sorted(unique.values(), key=lambda e: (not e["all_day"], e["start"], e["title"].lower()))
 
 
+def _occurrences(event: Event, first: dt.datetime, last: dt.datetime, changed: set) -> List[Dict[str, Any]]:
+    """When one event is on between first and last."""
+    result: List[Dict[str, Any]] = []
+    if event.cancelled:
+        return result  # a cancelled occurrence has already taken its original out, through changed
+    if event.rule and event.replaces is None:
+        starts = [s for s in _starts(event, first, last) if (event.uid, _key(s)) not in changed]
+    elif event.replaces is None:
+        skipped = {_key(m) for m in event.skipped}
+        starts = [m for m in [event.start, *event.extra] if _key(m) not in skipped]
+    else:
+        starts = [event.start]
+    length = event.end - event.start
+    for start in starts:
+        begins, ends = _span(start, start + length)
+        if ends <= begins:
+            ends = begins + dt.timedelta(minutes=1)  # a moment, such as a reminder: still worth showing
+        if begins < last and ends > first:
+            whole = event.all_day or (begins <= first and ends >= last)
+            result.append({"title": event.title, "location": event.location, "all_day": whole,
+                           "start": int(begins.timestamp()), "end": int(ends.timestamp())})
+    return result
+
+
 # --- fetching ---
+
+class NotCalendar(ValueError):
+    """The link answered, but not with a calendar (a sign-in page, say)."""
+
+    def __init__(self, info: Dict[str, Any], first: str):
+        super().__init__("the link didn't give a calendar")
+        self.info, self.first = info, first
+
 
 class Calendars:
     """Each calendar's events, fetched now and then and kept here."""
@@ -323,28 +344,76 @@ class Calendars:
         self.lock = asyncio.Lock()
 
     @staticmethod
-    def _fetch(url: str) -> str:
-        request = urllib.request.Request(web_address(url), headers={"User-Agent": "homenms", "Accept": "text/calendar"})
-        with urllib.request.urlopen(request, timeout=20) as response:
+    def _fetch(url: str) -> Tuple[str, Dict[str, Any]]:
+        """The calendar's text, and what the answer was like (for the admin page's test)."""
+        address = web_address(url)
+        request = urllib.request.Request(address, headers={"User-Agent": "homenms", "Accept": "text/calendar, */*"})
+        began = time.monotonic()
+        with urllib.request.urlopen(request, timeout=20, context=ssl.create_default_context()) as response:
             data = response.read(LARGEST + 1)
+            final = response.geturl()
+            info = {"status": response.status, "reason": response.reason, "type": response.headers.get_content_type(),
+                    "bytes": len(data), "ms": round((time.monotonic() - began) * 1000),
+                    "moved_to": urllib.parse.urlsplit(final).hostname if final != address else None}
         if len(data) > LARGEST:
             raise ValueError("the calendar is too big to read")
-        text = data.decode("utf-8", "replace")
+        text = data.decode("utf-8-sig", "replace")
         if "BEGIN:VCALENDAR" not in text[:2000].upper():
-            raise ValueError("the link didn't give a calendar")
-        return text
+            first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+            raise NotCalendar(info, first[:100])
+        return text, info
 
     @staticmethod
-    def _why(exc: Exception) -> str:
+    def _why(exc: BaseException) -> str:
         """What went wrong, in words that never include the link."""
         if isinstance(exc, urllib.error.HTTPError):
-            return {401: "the calendar wants a password: is it shared?", 403: "the calendar refused: is it still shared?",
-                    404: "there's no calendar at that link any more"}.get(exc.code, f"the calendar answered HTTP {exc.code}")
+            return {401: "the calendar wants a password: is it shared publicly?", 403: "the calendar refused: is it still shared publicly?",
+                    404: "there's no calendar at that link any more: is it still shared publicly?"}.get(
+                        exc.code, f"the calendar answered HTTP {exc.code} {exc.reason}")
+        if isinstance(exc, NotCalendar):
+            return f"the link gave {exc.info['type']}, not a calendar"
+        if isinstance(exc, (socket.timeout, TimeoutError)):
+            return "the calendar took too long to answer"
         if isinstance(exc, urllib.error.URLError):
-            return "couldn't reach the calendar: is the internet working?"
+            reason = exc.reason
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                return f"couldn't check the calendar's certificate ({reason.verify_message})"
+            if isinstance(reason, socket.gaierror):
+                return "couldn't find the calendar's server: is the internet working?"
+            if isinstance(reason, (socket.timeout, TimeoutError)):
+                return "the calendar took too long to answer"
+            return f"couldn't reach the calendar ({reason})"
         if isinstance(exc, ValueError):
             return str(exc)
-        return "couldn't read the calendar"
+        return f"couldn't read the calendar ({type(exc).__name__})"
+
+    async def test(self, url: str) -> Dict[str, Any]:
+        """Fetch a link afresh and report on the answer: for the admin page's Test button. Nothing is kept."""
+        report: Dict[str, Any] = {"ok": False, "host": urllib.parse.urlsplit(web_address(url)).hostname}
+        try:
+            text, report["answer"] = await asyncio.to_thread(self._fetch, url)
+        except NotCalendar as exc:
+            report.update(answer=exc.info, error=self._why(exc), starts=exc.first)
+            return report
+        except Exception as exc:
+            report["error"] = self._why(exc)
+            if isinstance(exc, urllib.error.HTTPError):
+                report["answer"] = {"status": exc.code, "reason": exc.reason, "type": exc.headers.get_content_type() if exc.headers else None}
+            return report
+        try:
+            events = await asyncio.to_thread(parse, text)
+            today = dt.date.today()
+            report.update(ok=True, events=len(events), repeating=sum(bool(e.rule) for e in events),
+                          today=await asyncio.to_thread(on_day, events, today), next=None)
+            for ahead in range(1, 60):  # the next day with anything on, for a calendar that's empty today
+                found = await asyncio.to_thread(on_day, events, today + dt.timedelta(days=ahead))
+                if found:
+                    report["next"] = {"date": (today + dt.timedelta(days=ahead)).isoformat(), **found[0]}
+                    break
+        except Exception as exc:
+            log.exception("calendar test: couldn't read the events")
+            report.update(ok=False, error=f"the calendar arrived but its events couldn't be read ({type(exc).__name__})")
+        return report
 
     async def _refresh(self, name: str, url: str) -> Dict[str, Any]:
         kept = self.kept.setdefault(url, {"events": None, "fetched": 0.0, "failed": 0.0, "error": None})
@@ -352,7 +421,7 @@ class Calendars:
         if now - kept["fetched"] < FRESH or now - kept["failed"] < RETRY:
             return kept
         try:
-            text = await asyncio.to_thread(self._fetch, url)
+            text, _ = await asyncio.to_thread(self._fetch, url)
             kept.update(events=await asyncio.to_thread(parse, text), fetched=time.time(), error=None)
         except Exception as exc:  # no network, a refusal, or something that isn't a calendar
             kept.update(failed=time.time(), error=self._why(exc))
@@ -372,7 +441,13 @@ class Calendars:
                 problems.append({"calendar": name, "error": state["error"]})
                 stale = stale or usable
             if usable:
-                events += [{**e, "calendar": name, "colour": i % 8} for e in await asyncio.to_thread(on_day, state["events"], day)]
+                try:
+                    found = await asyncio.to_thread(on_day, state["events"], day)
+                except Exception as exc:  # never seen, but it mustn't take the other calendars with it
+                    log.exception("calendar '%s': couldn't work out today's events", name)
+                    problems.append({"calendar": name, "error": f"couldn't work out today's events ({type(exc).__name__})"})
+                    continue
+                events += [{**e, "calendar": name, "colour": i % 8} for e in found]
         unique = {(e["title"], e["start"], e["end"]): e for e in events}
         return {"date": day.isoformat(), "calendars": [name for name, _ in calendars],
                 "events": sorted(unique.values(), key=lambda e: (not e["all_day"], e["start"], e["title"].lower())),
