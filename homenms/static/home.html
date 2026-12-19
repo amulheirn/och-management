@@ -33,7 +33,13 @@
     </div>
     <div class="today">
       <div class="flow-head">
-        <h2 id="flow-title">Where our electricity came from, and where it went</h2>
+        <div class="flow-title">
+          <h2 id="flow-title">Where our electricity came from, and where it went</h2>
+          <button id="flow-info" class="info" type="button" aria-label="About this chart" aria-expanded="false"
+            aria-controls="flow-explain" aria-describedby="flow-hint">i</button>
+          <span id="flow-hint" class="info-hint" role="tooltip">Left, where our electricity came from; right, where it went.
+            The wider a band, the more. Click for the story of the day.</span>
+        </div>
         <div id="flow-days" class="segmented" role="group" aria-label="Which day">
           <button type="button" data-day="yesterday" aria-pressed="true">Yesterday</button>
           <button type="button" data-day="today" aria-pressed="false">Today so far</button>
@@ -41,7 +47,12 @@
       </div>
       <p id="flow-when" class="flow-when muted"></p>
       <div id="flow" class="energy-chart"></div>
-      <p id="flow-story" class="flow-story"></p>
+      <div id="flow-explain" class="explain" role="dialog" aria-labelledby="flow-explain-title" hidden>
+        <div class="explain-head"><h3 id="flow-explain-title"></h3><button class="close" type="button" aria-label="Close">✕</button></div>
+        <div id="flow-story" class="flow-story"></div>
+        <p id="flow-note" class="muted"></p>
+        <p class="muted">Left, where it came from; right, where it went. The wider a band, the more.</p>
+      </div>
     </div>
   </section>
   </div>

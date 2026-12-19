@@ -108,8 +108,9 @@ as on many an old meter. Until there's a day of readings it guesses (0.5 and 1.5
 Under the dial, where the power is coming from now (sun, battery, grid); it updates every 30 seconds.
 Beside it, a chart of where the electricity came from and where it went. It shows **yesterday** by
 default: a whole day, the same all day, and matching the Sigenergy app's figures for that day. **Today
-so far** shows midnight until now instead (in the morning that's mostly the overnight charge). Below it,
-a sentence or two a child could follow: how much the house used, how much of it the sun and battery
+so far** shows midnight until now instead (in the morning that's mostly the overnight charge). The ⓘ
+by its heading says how to read it on hover; click or tap it for a see-through box with the day in a
+sentence or two a child could follow: how much the house used, how much of it the sun and battery
 covered, whether most of the grid's electricity went into the battery, and anything sold back. Flows
 under 1% of the day are left out so the labels stay readable; the Nerd Zone's battery tile shows them
 all, a day at a time.
@@ -120,7 +121,8 @@ page), which flashes when you arrive. Once everything is back it goes quiet by i
 merely switched off (a sleeping printer, the TV) doesn't count, and the blinking stops for anyone
 whose device asks for reduced motion.
 
-**The calendar**, under the clock: today and tomorrow side by side, like Apple Calendar's day view.
+**The calendar**, under the clock: today and tomorrow side by side, like Apple Calendar's day view. On a
+wide screen the clock and calendar end level with the photo, and the weather sits beside the electricity.
 Whole-day events sit at the top of each day as a bar. Each other event is a tinted block with its
 title, its times and how long it lasts ("09:45–10:45 · 1 h"), a little taller the longer it is. Events
 that follow straight on from one another touch, and there's a gap where there's free time between them.

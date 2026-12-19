@@ -424,7 +424,7 @@ function flowStory(d) {
     lines.push(`${stored >= bought * 0.5 ? "Most" : "Some"} of the electricity from the grid went into the battery, to use later.`);
   if (d.sources.solar >= 0.5) lines.push(`The sun made ${kwh(d.sources.solar)} ☀️`);
   if (d.uses.grid >= 0.5) lines.push(`We sold ${kwh(d.uses.grid)} back to the grid.`);
-  return lines.join(" ");
+  return lines;
 }
 function drawFlow() {
   const box = $("flow");
@@ -432,15 +432,37 @@ function drawFlow() {
   box.replaceChildren(flowData.flows.length ? energyChart(flowData, box.clientWidth, { minShare: 0.01 })
     : el("p", { className: "muted" }, flowDay === "today" ? "Nothing measured yet today." : "No readings for yesterday."));
 }
+// Just the day under the heading; the story of it, and how to read the chart, in a box from the ⓘ.
 function showFlow() {
-  const today = flowDay === "today";
+  const today = flowDay === "today", now = timeFormat.format(new Date());
+  const estimated = !today && flowData.flows.length && flowData.covered < 0.5;
+  const date = new Date(`${flowData.day}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   for (const button of $("flow-days").children) button.setAttribute("aria-pressed", String(button.dataset.day === flowDay));
-  $("flow-when").textContent = today ? `Since midnight, up to ${timeFormat.format(new Date())}: the day isn't over yet.`
-    : `${new Date(`${flowData.day}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}, the whole day`
-      + (flowData.flows.length && flowData.covered < 0.5 ? " (the app was only running for part of it, so some of the split is estimated)." : ".");
-  $("flow-story").textContent = flowData.flows.length ? flowStory(flowData) : "";
+  $("flow-when").textContent = today ? `Today, up to ${now}` : `${date}${estimated ? " · partly estimated" : ""}`;
+  $("flow-explain-title").textContent = today ? `Today so far, up to ${now}` : date;
+  $("flow-story").replaceChildren(...(flowData.flows.length ? flowStory(flowData) : ["Nothing was measured."]).map(line => el("p", {}, line)));
+  $("flow-note").textContent = today ? "The day isn't over yet: this is from midnight until now."
+    : estimated ? "The app was only running for part of the day, so some of the split is estimated." : "";
   drawFlow();
 }
+// The ⓘ: a hint on hover, and on a click or tap a see-through box with the day's story. Escape, ✕ or a click elsewhere shuts it.
+function explainFlow(open, refocus = false) {
+  const box = $("flow-explain");
+  box.hidden = !open;
+  $("flow-info").setAttribute("aria-expanded", String(open));
+  if (open) {  // over the chart, below the day buttons wherever they've wrapped to, and no taller than the panel
+    const top = $("flow-when").offsetTop;
+    box.style.top = `${top}px`;
+    box.style.maxHeight = `${box.offsetParent.clientHeight - top + 12}px`;  // into the panel's padding
+    box.querySelector(".close").focus();
+  } else if (refocus) $("flow-info").focus();
+}
+$("flow-info").addEventListener("click", () => explainFlow($("flow-explain").hidden, true));
+$("flow-explain").querySelector(".close").addEventListener("click", () => explainFlow(false, true));
+document.addEventListener("keydown", event => { if (event.key === "Escape" && !$("flow-explain").hidden) explainFlow(false, true); });
+document.addEventListener("pointerdown", event => {
+  if (!$("flow-explain").hidden && !event.target.closest("#flow-explain, #flow-info, #flow-days")) explainFlow(false);
+});
 async function loadPower() {
   try { showPower(await api("/api/power")); } catch { /* try again shortly */ }
 }
