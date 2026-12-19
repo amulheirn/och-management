@@ -1,6 +1,6 @@
 "use strict";
 // The computer this app runs on: its history over the last day or week (the main thing), with what it reads now in
-// the graphs' keys; the temperature, which opens its own history; and its log.
+// the graphs' keys; and its log.
 const RANGES = [[24, "24 hours"], [168, "7 days"]];
 const COLORS = ["var(--if0)", "var(--if1)", "var(--if2)", "var(--if6)", "var(--if4)", "var(--if3)"];
 let hours = 24, info = null, drawn = "", logSources = [];
@@ -8,66 +8,6 @@ let hours = 24, info = null, drawn = "", logSources = [];
 const bytes = n => format(n, "B");
 const metric = key => info.state.metrics.find(m => m.key === key);
 const limitOf = key => info.limits[key];
-
-// A bar for a share of something, with a mark where its limit is.
-function usage(percent, limit, label) {
-  const over = limit != null && percent >= limit;
-  return el("div", { className: `usage${over ? " over" : ""}`, role: "meter", "aria-valuemin": 0, "aria-valuemax": 100,
-    "aria-valuenow": Math.round(percent), "aria-label": label },
-    el("div", { className: "fill", style: { width: `${Math.min(100, Math.max(0, percent))}%` } }),
-    limit != null ? el("div", { className: "limit", style: { left: `${Math.min(100, limit)}%` }, title: `Limit ${limit}%` }) : null);
-}
-const limitText = (key, unit = "%") => limitOf(key) == null ? "No limit set" : `Limit ${format(limitOf(key), unit)}`;
-function tile(title, value, over, ...rest) {
-  return el("article", { className: `card now-tile${over ? " over" : ""}` }, el("h3", {}, title),
-    el("div", { className: "big" }, value, over ? el("span", { className: "flag" }, " over its limit") : null), ...rest.filter(Boolean));
-}
-
-// The temperature, beside the computer's name: a bar against its limit, and its history in a popup.
-function showNow() {
-  const temperature = metric("temperature"), cards = [];
-  if (temperature) {
-    const t = tile("Temperature", `${Math.round(temperature.value)} °C`, temperature.warn,
-      usage(temperature.value, limitOf("temperature"), "Temperature, out of 100 °C"),
-      el("p", { className: "muted" }, limitText("temperature", "°C") + (temperature.value >= 80 ? " · a Raspberry Pi slows itself down from 80 °C" : "")));
-    t.querySelector("h3").append(el("span", { className: "more" }, "History ›"));
-    // The whole tile opens the popup, by mouse or keyboard.
-    Object.assign(t, { tabIndex: 0, title: "Show the temperature over time", onclick: openTemperature,
-      onkeydown: event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openTemperature(); } } });
-    t.classList.add("opens");
-    t.setAttribute("role", "button");
-    t.setAttribute("aria-haspopup", "dialog");
-    t.dataset.key = "temperature";
-    cards.push(t);
-  }
-  const focused = document.activeElement?.dataset?.key;  // redrawn every 10 seconds: keep the keyboard's place
-  $("now").replaceChildren(...cards);
-  if (focused) $("now").querySelector(`[data-key="${focused}"]`)?.focus();
-}
-
-// --- temperature over time, in a popup from its tile ---
-let temperatureHours = 24;
-async function showTemperature() {
-  $("temperature-ranges").replaceChildren(...RANGES.map(([h, label]) => el("button", {
-    "aria-pressed": String(h === temperatureHours), onclick: () => { temperatureHours = h; showTemperature().catch(() => {}); } }, label)));
-  const now = metric("temperature");
-  $("temperature-now").textContent = now ? `${Math.round(now.value)} °C now` : "";
-  const data = await api("/api/history", { device: info.name, metric: ["temperature"], hours: temperatureHours });
-  const points = data.series.temperature ?? [], values = points.map(p => p[1]);
-  const series = [{ key: "temperature", label: "Temperature", color: "var(--out)", points }, ...limitLine(data, limitOf("temperature"), "°C")];
-  const span = RANGES.find(r => r[0] === temperatureHours)[1];
-  $("temperature-chart").replaceChildren(...[legend(series)].filter(Boolean),
-    lineChart(series, { ...data, unit: "°C", height: 240, label: `Temperature, last ${span}` }), chartTable(series.slice(0, 1), "°C"));
-  const round = v => `${Math.round(v)} °C`;
-  $("temperature-note").textContent = [values.length > 1 && `Over the last ${span}: highest ${round(Math.max(...values))}, lowest ${round(Math.min(...values))},`
-    + ` average ${round(values.reduce((a, b) => a + b, 0) / values.length)}.`, "A Raspberry Pi slows itself down from 80 °C."].filter(Boolean).join(" ");
-}
-function openTemperature() {
-  $("temperature").showModal();
-  showTemperature().catch(error => $("temperature-chart").replaceChildren(el("div", { className: "message" }, error.message)));
-}
-$("temperature").querySelector(".close").addEventListener("click", () => $("temperature").close());
-$("temperature").addEventListener("click", event => { if (event.target === $("temperature")) $("temperature").close(); });  // outside it
 
 function showAbout() {
   const a = info.details.about || {}, state = info.state;
@@ -134,12 +74,22 @@ async function showGraphs() {
   const s = info.state, keys = new Set(s.metrics.map(m => m.key));
   const graphs = [];
   if (keys.has("cpu") || keys.has("memory") || s.metrics.some(m => m.group === "storage")) graphs.push(percentGraph(s, keys));
-  // Every connection on one graph: a colour each (kept by its place in the list, so it doesn't change with the range), out dashed.
+  // Every connection on one graph. Each gets a pair of colours, one for in and one for out (kept by its place in the list,
+  // so they don't change with the range); out is dashed too, so the two never rely on colour alone.
   if (s.interfaces.length) graphs.push({ id: "network", title: "Network", unit: "bps", network: true,
     series: s.interfaces.flatMap((i, n) => [
-      { key: `if.${i.name}.in`, label: `${i.name} ↓ in`, color: COLORS[n % COLORS.length], name: i.name },
-      { key: `if.${i.name}.out`, label: `${i.name} ↑ out`, color: COLORS[n % COLORS.length], dashed: true, name: i.name }]),
+      { key: `if.${i.name}.in`, label: `${i.name} ↓ in`, color: COLORS[(2 * n) % COLORS.length], name: i.name },
+      { key: `if.${i.name}.out`, label: `${i.name} ↑ out`, color: COLORS[(2 * n + 1) % COLORS.length], dashed: true, name: i.name }]),
     limits: [{ value: limitOf("traffic") == null ? null : limitOf("traffic") * 1e6 }], notes: [] });
+  // The temperature, against its limit, with the highest, lowest and average underneath.
+  if (keys.has("temperature")) graphs.push({ id: "temperature", title: "Temperature", unit: "°C", width: 1,  // one line: narrow will do
+    series: [{ key: "temperature", label: "Temperature", color: "var(--out)" }], limits: [{ value: limitOf("temperature") }],
+    notes: /raspberry pi/i.test(info.details.about?.Model || "") ? ["A Raspberry Pi slows itself down from 80 °C."] : [],
+    describe: points => {
+      const values = points.map(p => p[1]), round = v => `${Math.round(v)} °C`;
+      return values.length > 1 ? `Highest ${round(Math.max(...values))}, lowest ${round(Math.min(...values))},`
+        + ` average ${round(values.reduce((a, b) => a + b, 0) / values.length)}.` : "";
+    } });
   removeTiles("graph/", graphs.map(g => `graph/${g.id}`));
   const data = await api("/api/history", { device: info.name, metric: graphs.flatMap(g => g.series.map(x => x.key)), hours });
   graphs.forEach((g, rank) => {
@@ -156,10 +106,10 @@ async function showGraphs() {
     const traffic = g.network ? g.limits[0].value : null, offTop = traffic != null && peak < traffic / 2;
     if (!offTop) series.push(...g.limits.flatMap(l => limitLine(data, l.value, g.unit, l.name)));
     const state = name => s.interfaces.find(i => i.name === name)?.state;
-    const notes = [...g.notes,
+    const notes = [g.describe?.(series[0]?.points ?? []), ...g.notes,
       idle.length && `Nothing through ${list(idle.map(name => state(name) && state(name) !== "up" ? `${name} (${state(name)})` : name))} in this time.`,
       offTop && `Nothing came near the limit (${format(traffic, g.unit)} each way).`].filter(Boolean);
-    const t = getTile(`graph/${g.id}`, rank, { width: 2, most: 4 });
+    const t = getTile(`graph/${g.id}`, rank, { width: g.width ?? 2, most: 4 });
     t.series = series;
     t.key = el("div", { className: "legend" });
     showKey(t);
@@ -195,7 +145,6 @@ async function refresh() {
     $("summary").textContent = "";
     $("content").hidden = false;
     showAbout();
-    showNow();
     for (const t of tiles.values()) if (t.key) showKey(t);  // the readings now, in the graphs' keys
     // Drawn again each minute, or as soon as there's a new kind of reading (the CPU needs two to measure).
     const kinds = JSON.stringify(info.state.metrics.map(m => m.key).sort());
@@ -206,9 +155,5 @@ async function refresh() {
   }
 }
 every(10000, refresh);
-setInterval(() => {
-  if (!info?.enabled) return;
-  showGraphs().catch(() => {});
-  if ($("temperature").open) showTemperature().catch(() => {});
-}, 60000);
+setInterval(() => { if (info?.enabled) showGraphs().catch(() => {}); }, 60000);
 every(2000, async () => { try { if (info?.enabled) await refreshLog(); } catch { /* next time */ } });

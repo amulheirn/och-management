@@ -63,8 +63,8 @@ function cardBody(d, { said = [] } = {}) {  // said: facts already shown (in a g
       continue;
     }
     const metrics = graph.series.map(s => d.metrics.find(m => m.key === s.key));
-    if (style === "bar" && graph.unit === "%" && graph.series.length > 1) {  // ink levels side by side
-      body.push(Object.assign(levelBars(graph, metrics), { className: "inks peek" }));
+    if (style === "bar" && graph.unit === "%" && graph.series.length > 1) {  // ink levels side by side: gone when minimised
+      body.push(Object.assign(levelBars(graph, metrics), { className: "inks" }));
       kind = null;
       continue;
     }

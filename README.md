@@ -221,8 +221,8 @@ The sensors themselves are only visible through the maker's cloud and app.
 
 ## Printers
 
-Two or more printers share one Printers tile. Minimised, it (or a lone printer's card) still shows
-the ink levels; restored, it adds pages printed, uptime and the network graph.
+Two or more printers share one Printers tile. Minimised, it shows just each printer and whether it's
+up; restored, it adds the ink levels, pages printed, uptime and the network graph.
 
 SNMP printers show their ink or toner as bars on the card and as one graph in the detail view, with
 pages printed per day over the last two weeks. Printers without SNMP, such as Canon SELPHY photo
@@ -479,13 +479,14 @@ links:
 average), memory and swap in use, the temperature, traffic on each network card, and how full each disk
 is, network shares included. The page is mostly its history, over the last 24 hours or 7 days, with
 each reading as it is now beside its name in the graph's key (point at one for the sizes behind it).
-The temperature has a tile of its own at the top. A share that stops answering (the NAS asleep, say) is marked *not
+A share that stops answering (the NAS asleep, say) is marked *not
 answering* rather than holding the page up, and isn't asked again until it answers. On a Raspberry Pi
 the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest.
-CPU, memory, swap and each disk share one graph, in percent; all the network cards share another, a
-colour each, with what they send dashed. The graphs are tiles, as on the Nerd Zone: drag one by its
-handle, make it narrower or wider, minimise or hide it, and the layout is remembered by each browser
-(*Reset layout* puts it back). Click the Temperature tile for the temperature over time.
+CPU, memory, swap and each disk share one graph, in percent; all the network cards share another, with
+a different colour for what each receives and what it sends, and what it sends dashed; the temperature
+has a third, against its limit, with the highest, lowest and average underneath. The graphs are tiles,
+as on the Nerd Zone: drag one by its handle, make it narrower or wider, minimise or hide it, and the
+layout is remembered by each browser (*Reset layout* puts it back).
 
 Below them is the **system log** (`journalctl`), as on the Nerd Zone's log tiles: search it, pick the
 levels to show, and it follows new lines as they come. Without systemd (on a Mac, say) it shows this
