@@ -285,10 +285,10 @@ if (document.fullscreenEnabled) {
 // --- power: an old ammeter the children can read, and today's energy ---
 // Thirds of the scale: lower than usual, usual, more than usual. "Usual" is learned from this house's own readings,
 // so the kilowatts aren't evenly spaced, as on many an old meter: each third covers its own stretch of them.
-const ZONES = [
-  { paint: "#4f8a3c", words: "Less than usual. Well done!", face: "😊" },
-  { paint: "#d19a1e", words: "About usual. Is anything on that nobody's using? 💡", face: "🙂" },
-  { paint: "#b23a2a", words: "Lots on! Switch off what you're not using 🔌", face: "😮" },
+const ZONES = [  // words for screen readers: on screen, the needle and the paint say it
+  { paint: "#4f8a3c", words: "less than usual" },
+  { paint: "#d19a1e", words: "about usual" },
+  { paint: "#b23a2a", words: "more than usual" },
 ];
 // The face's centre; the needle's pivot, near the top; the scale's radius around the pivot; how far the needle swings each way.
 const METER = { cx: 120, cy: 120, px: 120, py: 80, r: 88, sweep: 50 };
@@ -398,8 +398,7 @@ function showPower(p) {
   needle.classList.remove("idle");
   needle.style.transform = `rotate(${-swing(t)}deg)`;  // turned left of straight down is clockwise
   // The dial shows how much; the number is still there for screen readers and on hover.
-  $("power-words").replaceChildren(el("span", { className: "sr-only" }, `${kw(p.home)}: `),
-    el("span", { className: "mood" }, `${zone.face} ${zone.words}`));
+  $("power-words").replaceChildren(el("span", { className: "sr-only" }, `${kw(p.home)}, ${zone.words}`));
   $("gauge").querySelector("title")?.remove();
   $("gauge").prepend(svg("title", {}, `Using ${kw(p.home)} now`));
   $("power-from").textContent = sources(p);

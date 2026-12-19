@@ -100,9 +100,8 @@ Everything else is in the **Nerd Zone**. On a tablet, **Full screen** hides the 
 or use the browser's own gesture to leave it.
 
 **Electricity**, if there's a home battery (Sigenergy): an old ammeter, brass and Bakelite with a
-needle hanging from its pivot, for the power the house is using now in kilowatts, with a face and a
-word for the children: the green stretch of its scale is less than usual, amber about usual, red more
-than usual ("Switch off what you're not using"). Usual is learned from the last two weeks of
+needle hanging from its pivot, for the power the house is using now in kilowatts: the green stretch
+of its scale is less than usual, amber about usual, red more than usual. Usual is learned from the last two weeks of
 readings: the quietest 40% are green and the busiest 20% red, so the dial suits the house rather than
 a national average. Each stretch takes a third of the scale, so the kilowatts aren't evenly spaced,
 as on many an old meter. Until there's a day of readings it guesses (0.5 and 1.5 kW).
