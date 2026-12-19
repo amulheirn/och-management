@@ -480,6 +480,8 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 #server-logo .vendor { display: block; }
 .server > * { margin-top: 0; margin-bottom: 0; }
 .now-tile .small { font-size: 12px; margin-top: 3px; }
+#graphs p.small { font-size: 12px; margin: 6px 0 0; }
+#graphs .network { grid-column: 1 / -1; }  /* every connection on one graph: it gets the whole row */
 .server .about .heading { margin-bottom: 4px; }
 .server .about .heading h2 { margin: 0; }
 .server .about .heading a { margin-left: auto; }

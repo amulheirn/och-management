@@ -469,7 +469,8 @@ links:
 average), memory and swap in use, the temperature, traffic on each network card, and how full each disk
 is, network shares included. A share that stops answering (the NAS asleep, say) is marked *not
 answering* rather than holding the page up, and isn't asked again until it answers. On a Raspberry Pi
-the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest.
+the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest;
+all the network cards share one graph, a colour each, with what they send dashed.
 
 Below them is the **system log** (`journalctl`), as on the Nerd Zone's log tiles: search it, pick the
 levels to show, and it follows new lines as they come. Without systemd (on a Mac, say) it shows this

@@ -76,15 +76,33 @@ async function showGraphs() {
     ...(keys.has("swap") ? [{ key: "swap", label: "Swap", color: "var(--if6)" }] : [])], limit: limitOf("memory") });
   if (keys.has("temperature")) graphs.push({ title: "Temperature", unit: "°C", series: [{ key: "temperature", label: "Temperature", color: "var(--out)" }], limit: limitOf("temperature") });
   if (keys.has("load")) graphs.push({ title: `Load (${info.details.cores} cores)`, unit: "", series: [{ key: "load", label: "Load, 1 minute", color: "var(--if2)" }] });
-  for (const i of s.interfaces) graphs.push({ title: `Network: ${i.name}`, unit: "bps", series: [{ key: `if.${i.name}.in`, label: "In", color: "var(--in)" },
-    { key: `if.${i.name}.out`, label: "Out", color: "var(--out)" }], limit: limitOf("traffic") == null ? null : limitOf("traffic") * 1e6 });
   const disks = s.metrics.filter(m => m.group === "storage");
   if (disks.length) graphs.push({ title: "Disks", unit: "%", series: disks.map((m, i) => ({ key: m.key, label: m.label, color: COLORS[i % COLORS.length] })), limit: limitOf("disk") });
+  // Last, as it takes the whole row. Every connection on one graph: a colour each (kept by its place in the list, so it doesn't change with the range), out dashed.
+  if (s.interfaces.length) graphs.push({ title: "Network", unit: "bps", network: true,
+    series: s.interfaces.flatMap((i, n) => [
+      { key: `if.${i.name}.in`, label: `${i.name} ↓ in`, color: COLORS[n % COLORS.length], name: i.name },
+      { key: `if.${i.name}.out`, label: `${i.name} ↑ out`, color: COLORS[n % COLORS.length], dashed: true, name: i.name }]),
+    limit: limitOf("traffic") == null ? null : limitOf("traffic") * 1e6 });
   const data = await api("/api/history", { device: info.name, metric: graphs.flatMap(g => g.series.map(x => x.key)), hours });
   const boxes = graphs.map(g => {
-    const series = [...g.series.map(x => ({ ...x, points: data.series[x.key] ?? [] })), ...limitLine(data, g.limit, g.unit)];
-    return el("article", { className: "card" }, el("h3", {}, g.title), ...[legend(series)].filter(Boolean),
-      lineChart(series, { ...data, unit: g.unit, height: 150, label: `${g.title}, last ${RANGES.find(r => r[0] === hours)[1]}` }));
+    let series = g.series.map(x => ({ ...x, points: data.series[x.key] ?? [] })), idle = [];
+    if (g.network) {  // a connection that moved nothing in this time (Wi-Fi switched off, say) is only named underneath
+      const moved = name => series.some(x => x.name === name && x.points.some(p => p[1] > 0));
+      const names = [...new Set(series.map(x => x.name))];
+      idle = names.filter(name => !moved(name));
+      if (idle.length === names.length) idle = [];  // all quiet: show them all at zero
+      else series = series.filter(x => !idle.includes(x.name));
+    }
+    // A traffic limit far above the traffic would squash it flat along the bottom: it's named instead.
+    const peak = Math.max(0, ...series.flatMap(x => x.points.map(p => p[1])));
+    const offTop = g.network && g.limit != null && peak < g.limit / 2;
+    if (!offTop) series.push(...limitLine(data, g.limit, g.unit));
+    const notes = [idle.length && `Nothing through ${idle.join(" or ")} in this time.`,
+      offTop && `Nothing came near the limit (${format(g.limit, g.unit)} each way).`].filter(Boolean);
+    return el("article", { className: `card${g.network ? " network" : ""}` }, el("h3", {}, g.title), ...[legend(series)].filter(Boolean),
+      lineChart(series, { ...data, unit: g.unit, height: g.network ? 200 : 150, label: `${g.title}, last ${RANGES.find(r => r[0] === hours)[1]}` }),
+      ...(notes.length ? [el("p", { className: "muted small" }, notes.join(" "))] : []));
   });
   $("graphs").replaceChildren(...boxes);
 }
