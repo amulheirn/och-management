@@ -90,7 +90,8 @@ dialog::backdrop { background: #0006; }
 .body { padding: 20px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 .body > * { min-width: 0; }
 .body > :empty { display: none; }
-.segmented { display: flex; gap: 4px; }
+.segmented { display: flex; gap: 4px; flex-wrap: wrap; }  /* on a phone: onto a second row, not squeezed */
+.segmented button { white-space: nowrap; }
 .segmented button, .link { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
 .segmented [aria-pressed=true] { background: var(--text); color: var(--surface); }
 #detail-charts { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); transition: opacity .15s; }
@@ -495,8 +496,14 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 #server-logo .vendor { display: block; }
 .server > * { margin-top: 0; margin-bottom: 0; }
 .now-tile .small { font-size: 12px; margin-top: 3px; }
-#graphs p.small { font-size: 12px; margin: 6px 0 0; }
-#graphs .whole { grid-column: 1 / -1; }  /* graphs with several readings get the whole row */
+.server #tiles { margin: 0; }
+.server .tile p.small { font-size: 12px; margin: 0; }
+.layout-tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+/* Only the Temperature tile opens anything (its history); the others don't look as if they would. */
+.now-tile:not(.opens) { cursor: default; } .now-tile:not(.opens):hover { border-color: var(--line); }
+.now-tile .more { margin: 8px 0 0; font-size: 12px; color: var(--in); font-weight: 600; }
+dialog.popup { width: min(860px, calc(100vw - 24px)); border-radius: 12px; max-height: calc(100dvh - 40px); }
+#temperature-note { margin: 0; font-size: 13px; }
 .server .about .heading { margin-bottom: 4px; }
 .server .about .heading h2 { margin: 0; }
 .server .about .heading a { margin-left: auto; }

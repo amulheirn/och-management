@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/theme.js"></script>
 </head>
-<body>
+<body data-layout="homenms-server-layout">
 <header>
   <h1><a class="home-link" href="/" title="Home"><!--logo--><span id="site"><!--site--></span></a></h1>
   <p id="summary" role="status"></p>
@@ -24,8 +24,10 @@
   <div id="now" class="grid server-now"></div>
   <section aria-labelledby="history-title">
     <div class="heading"><h2 id="history-title">History</h2>
-      <div id="ranges" class="segmented" role="group" aria-label="Time range"></div></div>
-    <div id="graphs" class="grid wide"></div>
+      <div id="ranges" class="segmented" role="group" aria-label="Time range"></div>
+      <div class="layout-tools"><select id="hidden" aria-label="Hidden graphs" hidden></select>
+        <button id="reset" class="action" title="Put every graph back where it started">Reset layout</button></div></div>
+    <div id="tiles"></div>
   </section>
   <section id="viewer" class="panel" aria-labelledby="viewer-title">
     <div class="bar">
@@ -37,10 +39,21 @@
     <button id="latest" hidden>Jump to latest ↓</button>
   </section>
 </main>
+
+<dialog id="temperature" class="popup" aria-labelledby="temperature-title">
+  <div class="bar"><h2 id="temperature-title">Temperature</h2><span id="temperature-now" class="muted"></span>
+    <button class="close" aria-label="Close">✕</button></div>
+  <div class="body">
+    <div id="temperature-ranges" class="segmented" role="group" aria-label="Time range"></div>
+    <div id="temperature-chart"></div>
+    <p id="temperature-note" class="muted"></p>
+  </div>
+</dialog>
 <div id="tooltip" hidden></div>
 <script src="/static/common.js"></script>
 <script src="/static/logview.js"></script>
 <script src="/static/vendors.js"></script>
+<script src="/static/tiles.js"></script>
 <script src="/static/server.js"></script>
 </body>
 </html>

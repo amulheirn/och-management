@@ -477,8 +477,10 @@ average), memory and swap in use, the temperature, traffic on each network card,
 is, network shares included. A share that stops answering (the NAS asleep, say) is marked *not
 answering* rather than holding the page up, and isn't asked again until it answers. On a Raspberry Pi
 the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest.
-CPU, memory and swap share one graph; all the network cards share another, a colour each, with what
-they send dashed.
+CPU, memory, swap and each disk share one graph, in percent; all the network cards share another, a
+colour each, with what they send dashed. The graphs are tiles, as on the Nerd Zone: drag one by its
+handle, make it narrower or wider, minimise or hide it, and the layout is remembered by each browser
+(*Reset layout* puts it back). Click the Temperature tile at the top for the temperature over time.
 
 Below them is the **system log** (`journalctl`), as on the Nerd Zone's log tiles: search it, pick the
 levels to show, and it follows new lines as they come. Without systemd (on a Mac, say) it shows this

@@ -1,6 +1,6 @@
 "use strict";
-// Arrangeable tiles. The layout is remembered per browser, in localStorage.
-const LAYOUT_KEY = "homenms-layout";
+// Arrangeable tiles (the Nerd Zone's, the Server page's graphs). The layout is remembered per browser and page, in localStorage.
+const LAYOUT_KEY = document.body.dataset.layout || "homenms-layout";
 let layout = { order: [], min: {}, wide: {}, hidden: {} };
 try { layout = { ...layout, ...JSON.parse(localStorage.getItem(LAYOUT_KEY)) }; } catch { /* start fresh */ }
 const tiles = new Map();  // id -> { id, rank, node, title, body, ... }
