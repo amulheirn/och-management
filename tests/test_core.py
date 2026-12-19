@@ -1143,6 +1143,7 @@ def test_calendars_on_the_home_page(tmp_path):
             client.headers["X-HomeNMS"] = "1"
             today = client.get("/api/calendar").json()
             assert today["enabled"] and today["calendars"] == ["Family"] and today["date"] == time.strftime("%Y-%m-%d")
+            assert [d["date"] for d in today["days"]] == [time.strftime("%Y-%m-%d"), time.strftime("%Y-%m-%d", time.localtime(time.time() + 86400))]
             client.get("/api/calendar")
             assert len(asked) == 1  # kept: fetched at most every quarter of an hour
             assert client.post("/api/session", json={"username": "admin", "password": "a-long-test-password"}).status_code == 200

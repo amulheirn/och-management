@@ -428,30 +428,36 @@ class Calendars:
             log.warning("calendar '%s': %s", name, kept["error"])
         return kept
 
-    async def today(self, calendars: List[Tuple[str, str]], day: Optional[dt.date] = None) -> Dict[str, Any]:
+    async def today(self, calendars: List[Tuple[str, str]], day: Optional[dt.date] = None, days: int = 2) -> Dict[str, Any]:
+        """Today's events, and the next days' (tomorrow's, by default), from every calendar."""
         day = day or dt.date.today()
         async with self.lock:
             kept = [(name, await self._refresh(name, url)) for name, url in calendars]
             for url in set(self.kept) - {url for _, url in calendars}:
                 del self.kept[url]  # a calendar that's been taken out
-        events, problems, stale = [], [], False
+        listed: List[List[Dict[str, Any]]] = [[] for _ in range(days)]
+        problems, stale = [], False
         for i, (name, state) in enumerate(kept):
             usable = state["events"] is not None and time.time() - state["fetched"] < STALE
             if state["error"]:
                 problems.append({"calendar": name, "error": state["error"]})
                 stale = stale or usable
-            if usable:
-                try:
-                    found = await asyncio.to_thread(on_day, state["events"], day)
-                except Exception as exc:  # never seen, but it mustn't take the other calendars with it
-                    log.exception("calendar '%s': couldn't work out today's events", name)
-                    problems.append({"calendar": name, "error": f"couldn't work out today's events ({type(exc).__name__})"})
-                    continue
-                events += [{**e, "calendar": name, "colour": i % 8} for e in found]
-        unique = {(e["title"], e["start"], e["end"]): e for e in events}
-        return {"date": day.isoformat(), "calendars": [name for name, _ in calendars],
-                "events": sorted(unique.values(), key=lambda e: (not e["all_day"], e["start"], e["title"].lower())),
-                "problems": problems, "stale": stale}
+            if not usable:
+                continue
+            try:
+                for n in range(days):
+                    found = await asyncio.to_thread(on_day, state["events"], day + dt.timedelta(days=n))
+                    listed[n] += [{**e, "calendar": name, "colour": i % 8} for e in found]
+            except Exception as exc:  # never seen, but it mustn't take the other calendars with it
+                log.exception("calendar '%s': couldn't work out the events", name)
+                problems.append({"calendar": name, "error": f"couldn't work out the events ({type(exc).__name__})"})
+
+        def tidy(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            unique = {(e["title"], e["start"], e["end"]): e for e in events}
+            return sorted(unique.values(), key=lambda e: (not e["all_day"], e["start"], e["title"].lower()))
+        shown = [{"date": (day + dt.timedelta(days=n)).isoformat(), "events": tidy(events)} for n, events in enumerate(listed)]
+        return {"date": day.isoformat(), "calendars": [name for name, _ in calendars], "events": shown[0]["events"],
+                "days": shown, "problems": problems, "stale": stale}
 
     def status(self, url: str) -> Dict[str, Any]:
         """For the admin page: whether a calendar could be read, and how many events it has."""

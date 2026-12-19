@@ -3,7 +3,6 @@
 
 // --- clock ---
 const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-const dateFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
 function greeting(hour) {
   if (hour < 5) return "Good night";
   if (hour < 12) return "Good morning";
@@ -13,7 +12,6 @@ function greeting(hour) {
 function tick() {
   const now = new Date();
   $("time").textContent = timeFormat.format(now);
-  $("date").textContent = dateFormat.format(now);
   $("greeting").textContent = greeting(now.getHours());
   setTimeout(tick, 1000 - now.getMilliseconds() + 5);
 }
@@ -97,35 +95,74 @@ async function loadAlarm() {
 loadAlarm();
 setInterval(loadAlarm, 15 * 1000);
 
-// --- today's calendar ---
-const SHOWN = 5;  // events listed at once: the rest are counted
+// --- the calendar: today and tomorrow side by side, like Apple's day view ---
 let agenda = null;
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const clockTime = seconds => timeFormat.format(new Date(seconds * 1000));
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+function lasts(seconds) {  // 45 min, 1 h, 1 h 30 min
+  const minutes = Math.round(seconds / 60), h = Math.floor(minutes / 60), m = minutes % 60;
+  return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
+}
+function clockIcon() {
+  const icon = svg("svg", { viewBox: "0 0 12 12", class: "ico", "aria-hidden": "true" });
+  icon.append(svg("circle", { cx: 6, cy: 6, r: 5 }), svg("path", { d: "M6 3.2V6l2 1.3" }));
+  return icon;
+}
+
+function dayColumn(day, today, now, several) {
+  const date = new Date(`${day.date}T12:00`), start = new Date(`${day.date}T00:00`) / 1000, end = start + 86400;
+  const events = today ? day.events.filter(e => e.end > now) : day.events;  // today: only what's still to come
+  const tint = (node, e, mins) => {  // custom properties need setProperty
+    node.style.setProperty("--c", `var(--if${e.colour})`);
+    if (mins != null) node.style.setProperty("--mins", mins);
+    return node;
+  };
+  const chips = events.filter(e => e.all_day).map(e =>
+    tint(el("li", { className: "chip", title: several ? e.calendar : "" }, e.title), e));
+  let until = null;
+  const blocks = events.filter(e => !e.all_day).map(e => {
+    const on = today && e.start <= now, apart = until != null && e.start > until;
+    until = Math.max(until ?? 0, e.end);
+    const times = e.start < start ? `until ${clockTime(e.end)}` : e.end > end ? `from ${clockTime(e.start)}` : `${clockTime(e.start)}–${clockTime(e.end)}`;
+    const extra = [lasts(Math.min(e.end, end) - Math.max(e.start, start)), e.location, several && e.calendar].filter(Boolean).join(" · ");
+    const block = tint(el("li", { className: `block${on ? " on" : ""}${apart ? " apart" : ""}` },
+      el("span", { className: "title" }, e.title),
+      el("span", { className: "times" }, clockIcon(), times, el("span", { className: "extra" }, ` · ${extra}`))),
+    e, Math.max(0, Math.min(e.end, end) - Math.max(e.start, start)) / 60);
+    if (on) block.append(el("i", { className: "now-line", "aria-hidden": "true", style: { top: `${100 * (now - e.start) / (e.end - e.start)}%` } }));
+    return block;
+  });
+  const empty = !events.length && el("li", { className: "empty" }, today && day.events.length ? "That's everything today 🎉" : "Nothing on");
+  return el("section", { className: `cal-day${today ? " today" : ""}`, "aria-label": today ? "Today" : "Tomorrow" },
+    el("h3", {}, weekday.format(date), " ", el("span", { className: "num" }, String(date.getDate()))),
+    chips.length ? el("ul", { className: "chips" }, ...chips) : null,
+    el("ol", { className: "blocks" }, ...blocks, ...(empty ? [empty] : []), el("li", { className: "more-count", hidden: true })));
+}
+// Only as many events as fit: the rest are counted ("+2 more").
+function fitDays() {
+  for (const list of document.querySelectorAll("#days .blocks")) {
+    const blocks = [...list.querySelectorAll(".block")], more = list.querySelector(".more-count");
+    blocks.forEach(b => { b.hidden = false; });
+    more.hidden = true;
+    for (let hidden = 1; list.scrollHeight > list.clientHeight + 1 && hidden <= blocks.length; hidden++) {
+      blocks[blocks.length - hidden].hidden = true;
+      more.hidden = false;
+      more.textContent = `+${hidden} more`;
+    }
+  }
+}
+new ResizeObserver(fitDays).observe($("days"));
 
 function showAgenda() {
   const panel = $("calendar");
   panel.hidden = !agenda?.enabled;
   if (panel.hidden) return;
   if (agenda.date !== localDate()) { loadAgenda(); return; }  // past midnight: it's a new day
-  const now = Date.now() / 1000, midnight = new Date().setHours(0, 0, 0, 0) / 1000;
-  const left = agenda.events.filter(e => e.end > now);
-  const several = agenda.calendars.length > 1;
-  $("events").replaceChildren(...left.slice(0, SHOWN).map(e => {
-    const on = !e.all_day && e.start <= now;
-    const when = e.all_day ? "All day" : on ? "Now" : clockTime(e.start);
-    const more = [!e.all_day && (e.start < midnight || on) && `until ${clockTime(e.end)}`, e.location, several && e.calendar].filter(Boolean);
-    return el("li", { className: on ? "on" : e.all_day ? "allday" : "" },
-      el("span", { className: "when" }, when),
-      el("span", { className: "what" },
-        el("span", { className: "title" }, several ? el("span", { className: "dot", style: { background: `var(--if${e.colour})` }, "aria-hidden": "true" }) : null, e.title),
-        more.length ? el("span", { className: "more" }, ` · ${more.join(" · ")}`) : null));
-  }));
-  const later = left.length - SHOWN;
-  const notes = [
-    !agenda.events.length ? "Nothing on the calendar today." : !left.length ? "That's everything for today 🎉" : later > 0 ? `and ${later} more later` : "",
-    ...agenda.problems.map(p => `Can't read ${p.calendar}${agenda.stale ? " (showing what it last said)" : ""}: ${p.error}.`)];
-  $("calendar-note").textContent = notes.filter(Boolean).join(" ");
+  const now = Date.now() / 1000, several = agenda.calendars.length > 1;
+  $("days").replaceChildren(...(agenda.days || [{ date: agenda.date, events: agenda.events }]).map((day, i) => dayColumn(day, i === 0, now, several)));
+  fitDays();
+  $("calendar-note").textContent = agenda.problems.map(p => `Can't read ${p.calendar}${agenda.stale ? " (showing what it last said)" : ""}: ${p.error}.`).join(" ");
 }
 async function loadAgenda() {
   try { agenda = await api("/api/calendar"); } catch {
@@ -135,7 +172,7 @@ async function loadAgenda() {
 }
 loadAgenda();
 setInterval(loadAgenda, 2 * 60 * 1000);  // the app reads each calendar at most every 15 minutes, so this costs nothing
-setInterval(showAgenda, 30 * 1000);  // events drop off as they finish
+setInterval(showAgenda, 30 * 1000);  // events drop off as they finish, and the now line moves
 
 // --- photos ---
 const monthYear = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });

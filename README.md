@@ -89,7 +89,7 @@ The Admin page edits `config.yaml`, keeping your comments, and leaves the previo
 
 ## The Home page
 
-The front page is for everyone in the house: the time and date with today's calendar beneath, today's weather
+The front page is for everyone in the house: the time with today's and tomorrow's calendar beneath, today's weather
 and the next few hours and days, a line of advice when it's worth giving one (a frost, snow), and a photo.
 Everything else is in the **Nerd Zone**. On a tablet, **Full screen** hides the menus; tap the clock
 or use the browser's own gesture to leave it.
@@ -108,12 +108,14 @@ page), which flashes when you arrive. It goes away by itself once the thing is b
 merely switched off (a sleeping printer, the TV) doesn't count, and the blinking stops for anyone
 whose device asks for reduced motion.
 
-**Today's calendar**, under the clock: the events still to come today, from one or more calendars, such as the
-family's shared Apple calendar and someone's Google one. Whole-day events come first, then each by its
-start time; one that's under way says *Now*, and each drops off when it ends. With more than one
-calendar, a coloured dot and the calendar's name say whose each is. Repeating events, moved or
-cancelled occurrences and time zones are followed. Add calendars on the Admin page under *Home page
-calendars*. Each is read through its private iCal link:
+**The calendar**, under the clock: today and tomorrow side by side, like Apple Calendar's day view.
+Whole-day events sit at the top of each day as a bar. Each other event is a tinted block with its
+title, its times and how long it lasts ("09:45–10:45 · 1 h"), a little taller the longer it is. Events
+that follow straight on from one another touch, and there's a gap where there's free time between them.
+A red line marks *now* in whatever's happening; today's events drop off when they end. Only as many
+as fit are shown, with "+2 more" for the rest. With more than one calendar, each has its own colour and
+its name beside the times. Repeating events, moved or cancelled occurrences and time zones are followed.
+Add calendars on the Admin page under *Home page calendars*. Each is read through its private iCal link:
 
 - **Apple (iCloud)**: in the Calendar app, share the calendar and tick *Public Calendar*, then copy
   the `webcal://` link. (On an iPhone: Calendars › ⓘ beside the calendar › Public Calendar › Share Link.)

@@ -38,14 +38,11 @@
   </section>
   </div>
   <div class="side">
-    <section class="panel clock" aria-label="Time and today's plans">
-      <div class="now-time">
-        <p id="time" class="time"></p>
-        <div><p id="greeting" class="greeting"></p><p id="date" class="date"></p></div>
-      </div>
+    <section class="panel clock" aria-label="Time and the next two days">
+      <div class="now-time"><p id="time" class="time"></p><p id="greeting" class="greeting"></p></div>
       <div id="calendar" class="calendar" hidden>
-        <h2 id="calendar-title">Today</h2>
-        <ul id="events" class="events" aria-labelledby="calendar-title"></ul>
+        <h2 class="sr-only">Calendar</h2>
+        <div id="days" class="cal-days"></div>
         <p id="calendar-note" class="note muted" role="status"></p>
       </div>
     </section>

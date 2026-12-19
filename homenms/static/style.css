@@ -348,47 +348,65 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
   background: rgb(0 0 0 / .5); color: #fff; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nophoto { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   padding: 32px; text-align: center; background: var(--surface); color: var(--muted); font-size: 16px; }
-.clock { padding: 16px 24px; }
-.now-time { display: flex; align-items: center; gap: 4px 20px; flex-wrap: wrap; }
+/* The clock, and the next two days beneath it, filling the space the weather leaves. */
+.clock { padding: 12px 20px 14px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.now-time { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; }
 .clock p, .weather p { margin: 0; }
-.greeting { font-size: 18px; color: var(--muted); }
-.time { font-size: clamp(52px, 5.2vw, 84px); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-.date { font-size: 20px; margin-top: 2px !important; }
-.weather { padding: 20px 24px; flex: 1; overflow: auto; }
-.weather .now { display: flex; align-items: center; gap: 16px; }
-.big-icon { font-size: 64px; line-height: 1; }
-.weather .temp { font-size: 52px; font-weight: 700; line-height: 1; }
-.weather .what { font-size: 16px; color: var(--muted); margin-top: 4px !important; }
-.weather .facts { margin-top: 14px !important; font-size: 15px; }
-.weather .tip { margin-top: 12px !important; padding: 8px 12px; border-radius: 8px; background: var(--inset); border: 1px solid var(--line); font-size: 15px; font-weight: 600; }
-.hours, .days { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 4px; text-align: center; }
-.hours { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.days { grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: 14px; }
-.hours li, .days li { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.hours .icon { font-size: 26px; } .days .icon { font-size: 30px; }
-.weather .when { color: var(--muted); font-size: 13px; }
-.weather .t { font-size: 15px; font-weight: 600; } .weather .t .muted { font-weight: 400; }
-.weather .rain { font-size: 12px; color: var(--muted); min-height: 1.4em; }
-.weather .source { font-size: 12px; margin-top: 4px !important; }
-/* Today's calendar, under the clock. */
-.calendar { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.calendar h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
-.events { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-.events li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; align-items: baseline; }
-.events .when { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.events .allday .when { font-size: 13px; font-weight: 600; color: var(--muted); }
-.events .on .when { color: var(--in); }
-.events .what { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.events .title { font-weight: 600; }
-.events .more { font-size: 13px; color: var(--muted); }
-.events .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.greeting { font-size: 16px; color: var(--muted); }
+.time { font-size: clamp(36px, 3.2vw, 50px); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.calendar { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 10px; }
+.calendar[hidden] { display: none; }
+.cal-days { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+.cal-day { display: flex; flex-direction: column; min-height: 0; padding: 0 8px; }
+.cal-day + .cal-day { border-left: 1px solid var(--line); }
+.cal-day:first-child { padding-left: 0; } .cal-day:last-child { padding-right: 0; }
+.cal-day h3 { margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); text-align: center; font-size: 17px; font-weight: 500; color: var(--muted); }
+.cal-day.today h3 { color: var(--text); }
+.cal-day.today .num { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 4px; border-radius: 15px; background: #ff3b30; color: #fff; font-weight: 600; }
+.chips, .blocks { list-style: none; margin: 0; padding: 0; }
+.chips { display: grid; gap: 2px; margin-bottom: 6px; }
+.chip { padding: 2px 8px; border-radius: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--inset); background: color-mix(in srgb, var(--c) 18%, var(--surface)); }
+.blocks { flex: 1; min-height: 0; overflow: hidden; }
+.block { position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 4px 8px 5px 11px; border-radius: 6px;
+  min-height: clamp(42px, calc(var(--mins) * .55px), 96px); background: var(--inset); background: color-mix(in srgb, var(--c) 16%, var(--surface)); }
+.block::before { content: ""; position: absolute; left: 3px; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--c); }
+.block + .block { margin-top: 2px; }            /* one straight after another */
+.block.apart { margin-top: 10px; }              /* time free between them */
+.block .title, .block .times { position: relative; z-index: 1; }  /* over the now line */
+.block .title { font-size: 15px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.block .times { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ico { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
+.now-line { position: absolute; z-index: 0; left: -4px; right: 0; height: 2px; background: #ff3b30; translate: 0 -1px; opacity: .85; }
+.now-line::before { content: ""; position: absolute; left: -2px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; }
+.blocks .empty { padding: 6px 2px; color: var(--muted); font-size: 14px; }
+.more-count { margin-top: 4px; font-size: 13px; color: var(--muted); text-align: center; }
 .calendar .note { margin: 0; font-size: 13px; }
 .calendar .note:not(:empty) { margin-top: 8px; }
-.events:empty + .note { margin-top: 0; font-size: 15px; color: var(--text); }
+/* The weather, compact. */
+.weather { padding: 12px 20px 14px; flex: none; }
+.weather .now { display: flex; align-items: center; gap: 12px; }
+.big-icon { font-size: 40px; line-height: 1; }
+.weather .temp { font-size: 30px; font-weight: 700; line-height: 1; }
+.weather .what { font-size: 14px; color: var(--muted); margin-top: 2px !important; }
+.weather .facts { margin-top: 8px !important; font-size: 13px; }
+.weather .tip { margin-top: 8px !important; padding: 5px 10px; border-radius: 8px; background: var(--inset); border: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+.hours, .days { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 2px; text-align: center; }
+.hours { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.days { grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: 8px; }
+.hours li, .days li { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.days li { flex-direction: row; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.hours .icon { font-size: 20px; } .days .icon { font-size: 20px; }
+.weather .when { color: var(--muted); font-size: 12px; }
+.weather .t { font-size: 13px; font-weight: 600; } .weather .t .muted { font-weight: 400; }
+.weather .rain { font-size: 11px; color: var(--muted); min-height: 1.3em; }
+.days .rain { min-height: 0; flex-basis: 100%; }
+.weather .source { font-size: 12px; margin-top: 4px !important; }
 @media (max-width: 900px) {
   .home { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; }
   .frame { order: 2; aspect-ratio: 4 / 3; min-height: 0; }
-  .time { font-size: 60px; }
+  .time { font-size: 44px; }
 }
 /* The alarm: something is down. Brief, in the header (floating in full screen), and blinking until it's fixed. */
 .alarm { margin-left: auto; flex: 1 1 0; min-width: 0; max-width: max-content; padding: 7px 18px; border-radius: 999px; background: var(--critical); color: #fff;
@@ -409,24 +427,11 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 /* Full screen, for a tablet on the wall: no header, everything fills the screen. */
 :root:fullscreen .homepage header { display: none; }
 :root:fullscreen .home { max-width: none; height: 100dvh; padding: 16px; }
-/* A tablet on its side: the clock and weather fit without scrolling. */
+/* A tablet on its side: a little tighter. */
 @media (min-width: 901px) and (max-height: 860px) {
   .home, .home .side { gap: 14px; }
-  .clock { padding: 14px 20px; }
-  .greeting { font-size: 16px; }
-  .time { font-size: clamp(48px, 5vw, 72px); }
-  .date { font-size: 18px; }
-  .events { gap: 5px; }
-  .calendar { margin-top: 10px; padding-top: 8px; }
-  .greeting { display: none; }  /* room for today's plans */
-  .weather { padding: 14px 20px; }
-  .big-icon { font-size: 48px; }
-  .weather .temp { font-size: 40px; }
-  .weather .facts { margin-top: 10px !important; font-size: 14px; }
-  .weather .tip { margin-top: 8px !important; padding: 6px 10px; font-size: 14px; }
-  .hours, .days { margin-top: 10px; }
-  .days { padding-top: 10px; }
-  .hours .icon { font-size: 22px; } .days .icon { font-size: 24px; }
+  .greeting { display: none; }
+  .block .title { font-size: 14px; }
 }
 /* Home: the power gauge and today's energy */
 .home .left { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
@@ -449,7 +454,8 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 @media (max-width: 900px) {
   .home .left { display: contents; }
   .power { order: 1; grid-template-columns: minmax(0, 1fr); }
-  .events .what { white-space: normal; }
+  .blocks { overflow: visible; }
+  .block .times { white-space: normal; }
   .home .side { order: 0; }
 }
 #map .ring { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 2 5; }
