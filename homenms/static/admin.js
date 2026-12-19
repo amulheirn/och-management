@@ -19,7 +19,7 @@ function render(data) {
   for (const field of ["latitude", "longitude"]) $("location-form").elements[field].value = data.site[field] ?? "";
   $("location-form").elements.weather.checked = data.site.weather;
   showSlideshow(data.slideshow);
-  const checks = d => [d.ping && "ping", d.snmp && `SNMP (${d.snmp.credential})`, d.airport != null && "AirPort", d.sigenergy && "Sigenergy", d.netgear && "Netgear", d.webos && "LG TV", d.cloud && "Cloud link", d.wifi && "Wi-Fi presence",
+  const checks = d => [d.ping && "ping", d.snmp && `SNMP (${d.snmp.credential})`, d.airport != null && "AirPort", d.sigenergy && "Sigenergy", d.netgear && "Netgear", d.fritzbox && "FRITZ!Box", d.webos && "LG TV", d.cloud && "Cloud link", d.wifi && "Wi-Fi presence",
     d.logs.length && `${d.logs.length} log${d.logs.length > 1 ? "s" : ""}`].filter(Boolean).join(", ");
   const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map(h => el("th", {}, h))), ...rows.map(cells => el("tr", {}, ...cells.map(c => el("td", {}, c)))));
   const buttons = (name, edit, path) => el("div", { className: "buttons" },
@@ -59,6 +59,7 @@ function editCredential(c) {
   cred.elements.name.value = c?.name ?? "";
   cred.elements.name.disabled = !!c;
   if (c) for (const field of ["version", "username", "auth_protocol", "priv_protocol"]) cred[field].value = c[field];
+  cred.web_username.value = c?.version === "web" ? c.username : "";
   for (const field of ["community", "auth_key", "priv_key", "password"]) cred[field].placeholder = c ? "Unchanged" : "";
   credentialFields();
   $("credential-dialog").showModal();
@@ -67,6 +68,7 @@ cred.addEventListener("change", credentialFields);
 cred.addEventListener("submit", event => {
   event.preventDefault();
   const data = Object.fromEntries(["version", "username", "auth_protocol", "auth_key", "priv_protocol", "priv_key", "community", "password"].map(f => [f, cred[f].value]));
+  if (data.version === "web") data.username = cred.web_username.value.trim();
   save(cred, "credential", "/api/admin/credentials", { ...data, name: cred.elements.name.value });
 });
 
@@ -96,7 +98,7 @@ function logRow(log = { type: "syslog" }) {
   return row;
 }
 // Checks that only make sense for one type of device. One that is already on stays visible, so it can be turned off.
-const ONLY_FOR = { airport: "accesspoint", netgear: "switch", sigenergy: "battery", wifi: "car" };
+const ONLY_FOR = { airport: "accesspoint", netgear: "switch", sigenergy: "battery", wifi: "car", fritzbox: "router" };
 let shownState = null;  // the reported state the graph choices come from
 const choices = () => shownState ? deviceGraphs(shownState) : [];
 function cardRow([style, id] = []) {
@@ -133,6 +135,7 @@ function deviceFields() {
   for (const [check, type] of Object.entries(ONLY_FOR)) $(`${check}-check`).hidden = dev.type.value !== type && !dev[check].checked;
   $("snmp-fields").hidden = !dev.snmp.checked;
   $("netgear-fields").hidden = !dev.netgear.checked;
+  $("fritzbox-fields").hidden = !dev.fritzbox.checked;
   $("airport-fields").hidden = !dev.airport.checked;
   $("wifi-fields").hidden = !dev.wifi.checked;
   dev.wifi_mac.required = dev.wifi.checked;
@@ -148,6 +151,8 @@ function editDevice(d) {
   dev.wifi_ap.replaceChildren(option("", "None (no special place)"), ...aps.map(name => option(name)));
   if (d?.wifi) { dev.wifi_mac.value = d.wifi.mac; dev.wifi_ap.value = d.wifi.ap; dev.wifi_there.value = d.wifi.there; dev.wifi_elsewhere.value = d.wifi.elsewhere; }
   dev.netgear_credential.replaceChildren(option("", "None"), ...config.credentials.filter(c => c.version === "web").map(c => option(c.name)));
+  dev.fritzbox_credential.replaceChildren(option("", "None (no password: line speed and traffic only)"),
+    ...config.credentials.filter(c => c.version === "web").map(c => option(c.name, c.username ? `${c.name} (${c.username})` : c.name)));
   if (d) {
     for (const field of ["name", "type", "host", "poll_interval", "vendor", "link"]) dev.elements[field].value = d[field] ?? "";
     dev.ping.checked = d.ping;
@@ -156,6 +161,8 @@ function editDevice(d) {
     dev.sigenergy.checked = d.sigenergy;
     dev.netgear.checked = d.netgear;
     dev.netgear_credential.value = d.netgear_credential ?? "";
+    dev.fritzbox.checked = !!d.fritzbox;
+    dev.fritzbox_credential.value = d.fritzbox_credential ?? "";
     dev.airport_name.value = d.airport ?? "";
     dev.wifi.checked = !!d.wifi;
     if (d.snmp) {
@@ -173,6 +180,7 @@ function editDevice(d) {
 }
 const readDevice = () => ({
   original: editing?.name, vendor: dev.vendor.value, link: dev.link.value.trim(), sigenergy: dev.sigenergy.checked, netgear: dev.netgear.checked, netgear_credential: dev.netgear_credential.value,
+  fritzbox: dev.fritzbox.checked, fritzbox_credential: dev.fritzbox_credential.value,
   card: [...$("card-rows").children].map(row => row.read()),
   name: dev.elements.name.value, type: dev.type.value, host: dev.host.value,
   poll_interval: dev.poll_interval.value ? Number(dev.poll_interval.value) : null, ping: dev.ping.checked,

@@ -233,6 +233,8 @@ class Topology:
 
         # The firewall's own interfaces: the internet, and networks nothing else explains.
         behind: Dict[str, str] = {}  # firewall interface -> the node at its far end
+        # A DSL router (a FRITZ!Box) sits between the firewall's first internet port and the internet.
+        router = next((s["name"] for s in states if s["type"] == "router" and s["name"] not in placed), None)
         for s in states:
             if s["type"] != "firewall":
                 continue
@@ -241,7 +243,13 @@ class Topology:
                     continue
                 if WAN.match(name):
                     node(INTERNET, kind="internet", label="Internet")
-                    link(f"device:{s['name']}", INTERNET, "wan", ((s["name"], name), None))
+                    if router:
+                        link(f"device:{s['name']}", f"device:{router}", "wan", ((s["name"], name), None))
+                        link(f"device:{router}", INTERNET, "wan", ((router, "DSL"), None) if "DSL" in ifaces.get(router, {}) else (None, None))
+                        placed.add(router)
+                        router = None
+                    else:
+                        link(f"device:{s['name']}", INTERNET, "wan", ((s["name"], name), None))
                 elif (s["name"], name) not in used:
                     behind[name] = node(f"network:{s['name']}:{name}", kind="network", label=name, device=s["name"])
                     link(f"device:{s['name']}", behind[name], "network", ((s["name"], name), None))

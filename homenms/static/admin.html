@@ -58,7 +58,7 @@
   <form id="device-form" class="body">
     <div class="fields">
       <label>Name <input name="name" required maxlength="60"></label>
-      <label>Type <select name="type"><option value="firewall">Firewall</option><option value="printer">Printer</option><option value="camera">Camera</option><option value="server">Server</option><option value="accesspoint">Access point</option><option value="switch">Network switch</option><option value="nas">Storage (NAS)</option><option value="battery">Home battery</option><option value="tv">TV</option><option value="alarm">Alarm hub</option><option value="car">Car</option><option value="other">Other</option></select></label>
+      <label>Type <select name="type"><option value="firewall">Firewall</option><option value="router">Router / DSL modem</option><option value="printer">Printer</option><option value="camera">Camera</option><option value="server">Server</option><option value="accesspoint">Access point</option><option value="switch">Network switch</option><option value="nas">Storage (NAS)</option><option value="battery">Home battery</option><option value="tv">TV</option><option value="alarm">Alarm hub</option><option value="car">Car</option><option value="other">Other</option></select></label>
       <label>Address <input name="host" required placeholder="192.168.10.20"></label>
       <label>Check every (seconds) <input name="poll_interval" type="number" min="5" placeholder="default"></label>
       <label>Vendor icon <select name="vendor"><option value="auto">Automatic</option><option value="none">None</option><option value="apple">Apple</option><option value="canon">Canon</option><option value="fiat">Fiat</option><option value="fortinet">Fortinet</option><option value="foscam">Foscam</option><option value="imou">Imou</option><option value="lg">LG</option><option value="netgear">Netgear</option><option value="sigenergy">Sigenergy</option><option value="synology">Synology</option><option value="xsense">X-Sense</option></select></label>
@@ -78,6 +78,8 @@
     <div id="airport-fields" class="fields"><label>Name in AirPort Utility <input name="airport_name" placeholder="same as above"></label></div>
     <label class="check" id="netgear-check"><input type="checkbox" name="netgear"> Netgear discovery (model, name and firmware)</label>
     <div id="netgear-fields" class="fields"><label>Web page password (for ports and traffic) <select name="netgear_credential"></select></label></div>
+    <label class="check" id="fritzbox-check"><input type="checkbox" name="fritzbox"> FRITZ!Box (DSL line, internet traffic and event log)</label>
+    <div id="fritzbox-fields" class="fields"><label>FRITZ!Box user (for line quality, errors and the event log) <select name="fritzbox_credential"></select></label></div>
     <label class="check" id="wifi-check"><input type="checkbox" name="wifi"> On the Wi-Fi (where a car is parked)</label>
     <div id="wifi-fields" class="fields">
       <label>Its Wi-Fi address (MAC) <input name="wifi_mac" placeholder="00:00:5e:00:53:01" pattern="\s*([0-9A-Fa-f]{2}[:\-]?){5}[0-9A-Fa-f]{2}\s*"></label>
@@ -142,7 +144,8 @@
       <label>Encryption password <input name="priv_key" type="password" autocomplete="new-password"></label>
     </div>
     <div id="v2" class="fields"><label>Community string <input name="community" type="password" autocomplete="new-password"></label></div>
-    <div id="web" class="fields"><label>Password <input name="password" type="password" autocomplete="new-password"></label></div>
+    <div id="web" class="fields"><label>User name (if it has one) <input name="web_username" autocomplete="off" spellcheck="false"></label>
+      <label>Password <input name="password" type="password" autocomplete="new-password"></label></div>
     <p class="muted">Passwords are saved in .env and can't be viewed here, only replaced.</p>
     <p id="credential-message" class="message" role="alert"></p>
     <div class="buttons"><button type="submit" class="action main">Save</button></div>

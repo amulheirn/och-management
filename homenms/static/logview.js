@@ -63,7 +63,8 @@ function logLine(row, words = [], full) {
   }
   return line;
 }
-const sourceState = s => s.error ? `⚠ ${s.error}` : s.connected ? (s.type === "syslog" ? "● Listening" : "● Connected") : "○ Connecting…";
+const sourceState = s => s.error ? `⚠ ${s.error}` : s.type === "fritzbox" ? "● Read every minute"
+  : s.connected ? (s.type === "syslog" ? "● Listening" : "● Connected") : "○ Connecting…";
 const PAGE = 200, MAX_LINES = 3000;
 const view = { source: null, first: null, last: 0, older: false, follow: true, unseen: 0, busy: false, abort: new AbortController() };
 const lines = $("lines");

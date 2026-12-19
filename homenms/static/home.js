@@ -81,8 +81,13 @@ async function loadAlarm() {
   const key = JSON.stringify(down.map(d => d.name));
   if (key === alarmKey) return;  // unchanged: don't make a screen reader say it again
   alarmKey = key;
-  $("alarm").hidden = !down.length;
-  if (!down.length) return;
+  $("alarm").hidden = false;
+  $("alarm").classList.toggle("calm", !down.length);
+  if (!down.length) {  // all well: say so, quietly
+    $("alarm").replaceChildren(el("span", { className: "bell", "aria-hidden": "true" }, "✓"), "No alarms active");
+    $("alarm").title = "Every device and website is answering";
+    return;
+  }
   const card = d => el("a", { href: d.website ? `/websites#site=${encodeURIComponent(d.name)}` : `/nerd#device=${encodeURIComponent(d.name)}`,
     title: `Show ${d.name}` }, d.name);
   const names = down.slice(0, ALARM_NAMES).map(card);

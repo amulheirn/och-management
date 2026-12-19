@@ -110,7 +110,7 @@ all, a day at a time.
 
 **The alarm**: if any device or website is down, a red pill blinks at the top of the page, such as
 "🚨 OCHswitch is down". Each name is a link to its card in the Nerd Zone (or its row on the Websites
-page), which flashes when you arrive. It goes away by itself once the thing is back. A device that's
+page), which flashes when you arrive. Once everything is back it goes quiet by itself and just says "✓ No alarms active". A device that's
 merely switched off (a sleeping printer, the TV) doesn't count, and the blinking stops for anyone
 whose device asks for reduced motion.
 
@@ -229,6 +229,15 @@ looks for its MAC address in the AirPorts' client lists and the firewall's logs 
 and says where it is parked: `there` when it joined the access point named `ap`, `elsewhere` on
 any other. When it isn't on the Wi-Fi it shows as off, with where and when it was last seen.
 
+While a car is on an AirPort, the app reads that AirPort's client list every 10 seconds (instead of
+once a minute) and records the car's signal strength, until it drops off or for 30 minutes at most.
+The car's card shows its last visit to the Wi-Fi as a small graph of the signal, with the visits
+before it listed underneath (a week's worth). Driving away, the signal should fade before it goes;
+going to sleep on the drive, it should hold steady; coming home, it should start weak and grow.
+This is the groundwork for telling "out" from "asleep on the drive": after a few real trips the
+pattern can be turned into a guess. The quick reads use their own SNMP session, so they don't get
+in the way of the AirPort's usual polls.
+
 ```yaml
   - name: Fiat 500e
     type: car
@@ -240,6 +249,41 @@ any other. When it isn't on the Wi-Fi it shows as off, with where and when it wa
 A car with the Fiat vendor icon is shown with a picture of a Fiat 500e (`static/cars/fiat-500e.png`:
 Stellantis media press photo "Nuova 500 La Prima berlina", background removed), greyed out while
 its Wi-Fi isn't connected.
+
+## FRITZ!Box (DSL router)
+
+An AVM FRITZ!Box in front of the firewall is read over TR-064, AVM's interface for apps on the
+home network (port 49000; not TR-069, which is the provider's remote management). Make it a device
+of type *Router / DSL modem* with the FRITZ!Box check. It sits between the firewall and the
+internet on the network map.
+
+- **With no password**, from the status the box shares over UPnP: whether the DSL line is up, its
+  sync speeds, internet traffic in and out (everything on the line), and how long it has been
+  connected. Needs *Home Network → Network → Network Settings → Transmit status information over
+  UPnP* on.
+- **With a FRITZ!Box user**: also the line's quality (noise margin and attenuation, down and up), the
+  most the line could manage, error counts per check, model, firmware and uptime, and the box's
+  **event log**, which appears on the Nerd Zone and Logs pages (lines about failures marked as
+  warnings). Needs *Permit access for applications* on (same page), and a user made under
+  *System → FRITZ!Box Users → Add User* with only the *FRITZ!Box Settings* right and internet access
+  off. On the Admin page add a *Web page password* credential with that user name and password, and
+  choose it in the device's FRITZ!Box check. The password is checked with digest login, so it is
+  never sent across the network; if the box turns it down, the app stops trying (the box locks out
+  repeated wrong logins) until it is saved again.
+
+```yaml
+credentials:
+  fritz: {version: web, username: homenms, password: "${NMS_FRITZ_PASSWORD}"}
+devices:
+  - name: FRITZ!Box
+    type: router
+    host: 192.168.1.1
+    checks: {ping: {}, fritzbox: {credential: fritz}}
+```
+
+The card shows the sync speeds, noise margins and a traffic graph; the detail view has each pair
+(down and up) as one graph, and the error counts together. A line that loses sync raises an alert
+on the card.
 
 ## Websites
 

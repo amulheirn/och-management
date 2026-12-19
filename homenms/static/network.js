@@ -46,7 +46,7 @@ const glyph = n => {
     for (const [k, v] of Object.entries({ x: -w / 2, y: -h / 2, width: w, height: h })) icon.setAttribute(k, v);
     return icon;
   }
-  const letters = { firewall: "FW", switch: "SW", accesspoint: "AP", nas: "NAS", printer: "PR", camera: "CAM", server: "SRV", tv: "TV", alarm: "AL", battery: "BAT", car: "CAR" };
+  const letters = { firewall: "FW", router: "RT", switch: "SW", accesspoint: "AP", nas: "NAS", printer: "PR", camera: "CAM", server: "SRV", tv: "TV", alarm: "AL", battery: "BAT", car: "CAR" };
   const text = n.kind === "somewhere" ? "?" : n.kind === "device" ? (letters[n.type] || "•") : "";
   return text ? svg("text", { class: "glyph-text", "text-anchor": "middle", dy: "0.35em" }, text) : null;
 };

@@ -21,7 +21,7 @@ from .configfile import ConfigEditor
 from .db import Store
 from .energy import day_energy, usage_scale
 from .hosts import Hosts, arp_table
-from .presence import WIFI
+from .presence import WIFI, visits
 from .photos import Photos
 from .sun import daylight
 from .topology import Topology
@@ -340,6 +340,15 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
         now = int(time.time())
         return {"now": now, "since": now - int(hours * 3600), "bucket": bucket,
                 "series": runtime.store.history(device, metric, now - int(hours * 3600), bucket)}
+
+    @app.get("/api/visits")
+    async def wifi_visits(device: str, days: int = Query(7, ge=1, le=60)):
+        """A car's recent spells on the Wi-Fi, newest first, with its signal strength through each."""
+        runtime = running()
+        if device not in runtime.poller.devices:
+            raise HTTPException(404, "unknown device")
+        now = int(time.time())
+        return {"now": now, "visits": visits(runtime.store.conn, device, now - days * 86400)}
 
     @app.get("/api/daily")
     async def daily(device: str, metric: str = Query(..., max_length=100), days: int = Query(14, ge=1, le=60)):

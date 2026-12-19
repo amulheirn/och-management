@@ -150,15 +150,17 @@ class ConfigEditor:
         before = [str(v) for v in cred.values()]
         cred["version"] = 3 if version == "3" else version
         keep = {"version", *SECRETS[version]}
-        if version == "3":
-            keep |= {"username", "auth_protocol", "priv_protocol"}
+        if version in ("3", "web"):  # a web password may come with a user name (a FRITZ!Box's does)
+            keep |= {"username", "auth_protocol", "priv_protocol"} if version == "3" else {"username"}
             username = _text(data.get("username"), "the username")
             if username != self._value(cred.get("username")):
                 if REFERENCE.match(str(cred.get("username", ""))):
                     self._store(name, cred, "username", username)
                 else:
                     cred["username"] = username
-            for kind in ("auth", "priv"):
+            if version == "web" and not username:
+                keep.discard("username")
+            for kind in ("auth", "priv") if version == "3" else ():
                 protocol = _text(data.get(f"{kind}_protocol") or "none", "the protocol")
                 if protocol == "none":
                     keep -= {f"{kind}_protocol", f"{kind}_key"}
@@ -322,6 +324,7 @@ class ConfigEditor:
             result.append({
                 "name": str(device.get("name")), "type": device.get("type", "other"), "host": str(device.get("host")),
                 "poll_interval": device.get("poll_interval"), "ping": "ping" in checks, "sigenergy": "sigenergy" in checks,
+                "fritzbox": "fritzbox" in checks, "fritzbox_credential": (checks.get("fritzbox") or {}).get("credential"),
                 "netgear": "netgear" in checks, "webos": "webos" in checks, "cloud": "cloud" in checks, "netgear_credential": (checks.get("netgear") or {}).get("credential"),
                 "wifi": None if "wifi" not in checks else {k: str((checks.get("wifi") or {}).get(k) or "") for k in ("mac", "ap", "there", "elsewhere")},
                 "vendor": device.get("vendor", "auto"), "card": [dict(i) for i in device.get("card") or []],
@@ -371,7 +374,8 @@ class ConfigEditor:
             device["checks"] = {}
         checks = device["checks"]
         for check, wanted in (("ping", data.get("ping")), ("airport", data.get("airport")),
-                              ("sigenergy", data.get("sigenergy")), ("netgear", data.get("netgear")), ("snmp", data.get("snmp"))):
+                              ("sigenergy", data.get("sigenergy")), ("netgear", data.get("netgear")), ("snmp", data.get("snmp")),
+                              ("fritzbox", data.get("fritzbox"))):
             if not wanted:
                 checks.pop(check, None)
             elif checks.get(check) is None:
@@ -390,6 +394,8 @@ class ConfigEditor:
                 raise ConfigError("choose at least one way to check the device")
         if data.get("airport"):
             checks["airport"]["name"] = _text(data["airport"], "the AirPort name")
+        if data.get("fritzbox") and "fritzbox_credential" in data:
+            _set(checks["fritzbox"], "credential", _text(data["fritzbox_credential"], "the credential"))
         if data.get("netgear") and "netgear_credential" in data:
             _set(checks["netgear"], "credential", _text(data["netgear_credential"], "the credential"))
         if data.get("snmp"):

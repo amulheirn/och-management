@@ -58,7 +58,7 @@ async function send(method, path, body) {
 }
 
 // --- formatting ---
-const TYPES = { firewall: "Firewall", printer: "Printer", camera: "Camera", server: "Server", accesspoint: "Access point", switch: "Network switch", nas: "Storage (NAS)", battery: "Home battery", tv: "TV", alarm: "Alarm hub", car: "Car", website: "Website", other: "Other" };
+const TYPES = { firewall: "Firewall", router: "Router / DSL modem", printer: "Printer", camera: "Camera", server: "Server", accesspoint: "Access point", switch: "Network switch", nas: "Storage (NAS)", battery: "Home battery", tv: "TV", alarm: "Alarm hub", car: "Car", website: "Website", other: "Other" };
 const STATUS = { up: ["✓", "Up"], warning: ["!", "Warning"], down: ["✕", "Down"], pending: ["…", "Checking"], off: ["–", "Off"] };
 function format(value, unit) {
   if (value == null) return "–";
@@ -107,7 +107,7 @@ function niceMax(value, unit) {
   const power = 10 ** Math.floor(Math.log10(value));
   return [1, 2, 5, 10].find(s => s * power >= value) * power;
 }
-function lineChart(series, { unit, height, since, now, bucket, label }) {
+function lineChart(series, { unit, height, since, now, bucket, label, range }) {  // range: [low, high] to show at least
   const box = el("div", { className: "chart" });
   // A band series (packet loss) isn't a line on the scale: it shades the times when it was above zero.
   const lines = series.filter(s => !s.band), bands = series.filter(s => s.band);
@@ -124,8 +124,9 @@ function lineChart(series, { unit, height, since, now, bucket, label }) {
     const values = points.map(p => p[1]);
     // Running totals (pages printed) would be a flat line from zero.
     const low = Math.min(...values), high = Math.max(...values);
-    const floor = low < 0 ? -niceMax(-low) : unit === "" && low > 0 ? Math.floor(low) : 0;
-    const peak = floor > 0 ? Math.max(Math.ceil(high), floor + 2) : floor < 0 && high <= 0 ? 0 : niceMax(high, unit);
+    let floor = low < 0 ? -niceMax(-low) : unit === "" && low > 0 ? Math.floor(low) : 0;
+    let peak = floor > 0 ? Math.max(Math.ceil(high), floor + 2) : floor < 0 && high <= 0 ? 0 : niceMax(high, unit);
+    if (range) [floor, peak] = [Math.min(range[0], Math.floor(low / 10) * 10), Math.max(range[1], Math.ceil(high / 10) * 10)];
     const x = ts => left + (Math.max(ts, start) - start) / (end - start) * (width - left - right);
     const y = v => top + (1 - (v - floor) / (peak - floor)) * (height - top - bottom);
     const root = svg("svg", { height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": label });
@@ -135,7 +136,7 @@ function lineChart(series, { unit, height, since, now, bucket, label }) {
         style: `fill:${s.color}` }));
     }
     // Below zero, the zero line matters more than the halfway one. Skip labels that would touch it.
-    const ticks = floor < 0 ? [0, ...[floor, peak].filter(t => Math.abs(y(t) - y(0)) > 13)] : [floor, (floor + peak) / 2, peak];
+    const ticks = range ? [floor, (floor + peak) / 2, peak] : floor < 0 ? [0, ...[floor, peak].filter(t => Math.abs(y(t) - y(0)) > 13)] : [floor, (floor + peak) / 2, peak];
     for (const tick of ticks) {
       root.append(svg("line", { class: "gridline", x1: left, x2: width - right, y1: y(tick), y2: y(tick) }),
         svg("text", { x: left - 8, y: y(tick) + 4, "text-anchor": "end" }, format(tick, unit)));
@@ -275,6 +276,17 @@ function combinedGraphs(d) {
       { key: "ping.latency", label: "Latency", color: "var(--in)" },
       ...(has.has("ping.loss") ? [{ key: "ping.loss", label: "Packet loss", unit: "%", band: true, color: "var(--out)" }] : [])] }] : [])];
 }
+// A DSL line's readings come in pairs, down and up, each pair one graph; its error counts share one too.
+const LINE_GRAPHS = [["sync", "Sync speed", "bps"], ["attainable", "Most the line could manage", "bps"], ["margin", "Noise margin", "dB"], ["attenuation", "Attenuation", "dB"]];
+function lineGraphs(d) {
+  const has = new Set(d.metrics.map(m => m.key));
+  const graphs = LINE_GRAPHS.filter(([k]) => has.has(`${k}.down`)).map(([k, label, unit]) => ({ id: k, label, unit, series: [
+    { key: `${k}.down`, label: "Down", color: "var(--in)" }, ...(has.has(`${k}.up`) ? [{ key: `${k}.up`, label: "Up", color: "var(--out)" }] : [])] }));
+  const errors = d.metrics.filter(m => m.key.startsWith("errors."));
+  if (errors.length) graphs.push({ id: "errors", label: "Line errors per check", unit: "", series: errors.map((m, i) => ({
+    key: m.key, label: m.label.replace(" since last check", ""), color: ["var(--out)", "var(--if5)", "var(--muted)"][i % 3] })) });
+  return graphs;
+}
 // Readings not worth showing for a type of device: a printer's memory is always 0%.
 const unwanted = d => d.type === "printer" ? ["memory"] : [];
 function deviceGraphs(d) {
@@ -285,8 +297,9 @@ function deviceGraphs(d) {
       series: [{ key: `if.${i.name}.in`, label: "In", color: "var(--in)" }, { key: `if.${i.name}.out`, label: "Out", color: "var(--out)" }] })),
     ...(power.length ? [{ id: "power", label: "Power", unit: "W", series: power.map(m => ({ key: m.key, color: POWER_COLORS[m.key],
       label: m.ways ? `${m.label} (+ ${m.ways[0]}, − ${m.ways[1]})` : m.label })) }] : []),
+    ...lineGraphs(d),
     ...supplies,
-    ...d.metrics.filter(m => !["interface", "power"].includes(m.group) && !unwanted(d).includes(m.key)).map(m => ({ id: m.key, label: m.label, unit: m.unit,
+    ...d.metrics.filter(m => !["interface", "power", "line"].includes(m.group) && !unwanted(d).includes(m.key)).map(m => ({ id: m.key, label: m.label, unit: m.unit,
       series: [{ key: m.key, label: m.label, color: m.group === "supply" ? inkColor(m.label) : "var(--in)" }] })),
     ...network];  // least important, so last
 }

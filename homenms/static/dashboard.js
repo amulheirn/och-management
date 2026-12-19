@@ -52,7 +52,9 @@ function cardBody(d, { said = [] } = {}) {  // said: facts already shown (in a g
         d.facts["Wi-Fi"] ? el("div", { className: "muted" }, d.facts["Wi-Fi"]) : null)));
   }
   const charts = [];
-  let fortnight = null;  // a printer's pages over the last 14 days, filled in once loaded
+  let fortnight = null;
+  const trips = d.facts.Parked ? el("div", { className: "visits" }) : null;  // a car: its signal on recent visits, filled in once loaded
+  if (trips) body.push(trips);  // a printer's pages over the last 14 days, filled in once loaded
   let group = null, kind = null;
   for (const [style, id] of items) {
     const graph = graphs.get(id);
@@ -89,6 +91,12 @@ function cardBody(d, { said = [] } = {}) {  // said: facts already shown (in a g
     if (facts.length) row ? row.append(...facts) : body.push(el("div", { className: "stats" }, ...facts));
   }
   const fill = async () => {
+    if (trips) api("/api/visits", { device: d.name }).then(v => {
+      const open = document.querySelector(`[data-visits="${CSS.escape(d.name)}"]`)?.open;  // keep the list open across refreshes
+      trips.replaceChildren(...visitList(v.visits));
+      const list = trips.querySelector("details");
+      if (list) Object.assign(list, { open: !!open }).dataset.visits = d.name;
+    }).catch(() => {});
     const [data, pages] = await Promise.all([
       charts.length ? api("/api/history", { device: d.name, metric: charts.flatMap(([g]) => g.series.map(s => s.key)), hours: 3 }) : null,
       fortnight ? api("/api/daily", { device: d.name, metric: "pages", days: 14 }) : null]);
@@ -100,6 +108,30 @@ function cardBody(d, { said = [] } = {}) {  // said: facts already shown (in a g
     }
   };
   return { body: body.filter(Boolean), fill };
+}
+// A car's recent visits to the Wi-Fi: the latest one's signal as a graph, and a line for each before it.
+// Driving away, the signal should fade before it goes; going to sleep on the drive, it should hold steady.
+const dbm = v => `${Math.round(v)} dBm`.replace("-", "−");
+const minutes = (a, b) => { const m = Math.round((b - a) / 60); return m < 1 ? "under a minute" : `${m} min`; };
+const visitWhen = v => `${clock(v.start, Date.now() / 1000 - v.start > 20 * 3600)}–${clock(v.end)}`;
+function visitShape(v) {
+  const change = v.last - v.first;
+  return v.points.length < 3 ? "" : change <= -10 ? " · faded" : change >= 10 ? " · grew stronger" : Math.abs(change) <= 5 ? " · steady" : "";
+}
+function visitList(list) {
+  if (!list.length) return [el("div", { className: "muted" }, "Signal: none recorded yet. Each visit to the Wi-Fi will appear here.")];
+  const [latest, ...earlier] = list;
+  const graph = latest.points.length >= 2
+    ? lineChart([{ label: "Signal", color: "var(--if0)", points: latest.points }],
+      { unit: "dBm", height: 90, since: latest.start, now: latest.end, bucket: 10, range: [-90, -40], label: `Wi-Fi signal, ${visitWhen(latest)}` })
+    : null;
+  return [
+    el("div", { className: "muted" }, `Last visit ${visitWhen(latest)} (${minutes(latest.start, latest.end)}): signal ${dbm(latest.first)} → ${dbm(latest.last)}${visitShape(latest)}`),
+    graph,
+    earlier.length ? el("details", {}, el("summary", {}, `Earlier visits (${earlier.length})`),
+      el("ul", { className: "visit-list" }, ...earlier.map(v => el("li", {},
+        `${visitWhen(v)} · ${minutes(v.start, v.end)} · ${dbm(v.first)} → ${dbm(v.last)}${visitShape(v)}`)))) : null,
+  ].filter(Boolean);
 }
 // A Fiat 500e in Ocean Green (Stellantis press photo, background removed). Greyed out when it isn't on the Wi-Fi.
 const fiat500 = present => el("img", { className: `car-pic${present ? "" : " away"}`, src: "/static/cars/fiat-500e.png",
@@ -121,6 +153,9 @@ const reading = m => m.ways ? [format(Math.abs(m.value), m.unit), `${m.label} ${
   : [format(m.value, m.unit), m.label];
 // What a card shows until someone chooses, as [style, graph id].
 function usualCard(d) {
+  if (d.type === "router" && d.metrics.some(m => m.group === "line"))  // a DSL line: its speeds and margins, and the traffic
+    return [["number", "sync"], ...(d.metrics.some(m => m.key === "margin.down") ? [["number", "margin"]] : []),
+      ...(d.interfaces.some(i => i.name === "DSL") ? [["graph", "if.DSL"]] : [])];
   if (d.type === "battery" && d.metrics.some(m => m.group === "power"))
     return [["number", "power"], ["bar", "battery.charge"], ["graph", "power"]];
   const supplies = d.metrics.filter(m => m.group === "supply");

@@ -661,7 +661,7 @@ def test_car_parking_from_wifi(tmp_path):
         assert not asyncio.run(collector.poll()).asleep  # the firewall just logged it
     finally:
         collector.close()
-        WIFI.lists, WIFI.hosts = {}, None
+        WIFI.lists, WIFI.hosts, WIFI.watched = {}, None, {}
         hosts.close()
     again = WifiCollector(car, options, config)  # where it was parked survives a restart
     assert asyncio.run(again.poll()).facts["Parked"] == "On the drive"
@@ -669,6 +669,46 @@ def test_car_parking_from_wifi(tmp_path):
     assert when(time.time() - 86400 * 3).count(",") == 1
     with pytest.raises(ConfigError):
         load_config(write(tmp_path, "devices:\n  - {name: C, host: 192.0.2.5, type: car, checks: {wifi: {mac: nope}}}\n"))
+
+
+def test_car_signal_is_followed_while_connected(tmp_path, monkeypatch):
+    """A car on an access point has its signal read every few seconds until it goes, and each visit can be seen."""
+    from homenms import poller as polling
+    from homenms.presence import WIFI, visits
+    store = Store(tmp_path / "t.db")
+    config = Config(devices=[], credentials={"ap": {"version": "2c", "community": "public"}}, database=tmp_path / "t.db")
+    ap = Device("Garage", "192.0.2.1", "ap", checks={"snmp": {"credential": "ap"}})
+    poller = polling.Poller(config, store)
+    WIFI.lists, WIFI.watched = {}, {}
+    WIFI.watch("00-00-5E-00-53-01", "Car")
+    car = {"mac": "00:00:5e:00:53:01", "band": "5 GHz"}
+    readings = iter([[{**car, "signal": -60}], [{**car, "signal": -71}], [{**car, "signal": -80}], [], [{**car, "signal": -1}]])
+
+    class Quick:  # stands in for the access point's SNMP session
+        async def airport_clients(self):
+            return next(readings)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(polling, "FOLLOW", 0)
+    monkeypatch.setattr(polling, "SnmpCollector", lambda *a: Quick())
+    try:
+        async def run():
+            poller._signals([{**car, "signal": -55}, {"mac": "00:00:5e:00:53:99", "signal": -40}], int(time.time()) - 30)
+            poller._follow(polling.DevicePoller(ap, config))
+            await poller.following["Garage"]  # stops by itself once the car has gone
+        asyncio.run(run())
+        assert WIFI.find("00:00:5e:00:53:01") is None
+        [visit] = visits(store.conn, "Car", 0)
+        assert (visit["first"], visit["last"], visit["strongest"], visit["weakest"]) == (-55, -80, -55, -80)
+        assert next(readings)[0]["signal"] == -1  # nothing read after it went
+        with store.conn:
+            store.conn.execute("INSERT INTO samples VALUES ('Car', 'signal', ?, -62)", (visit["start"] - 3600,))
+        assert [v["first"] for v in visits(store.conn, "Car", 0)] == [-55, -62]  # newest first; an hour apart is two visits
+    finally:
+        WIFI.lists, WIFI.watched = {}, {}
+        store.close()
 
 
 def test_admin_edits_websites_and_car(tmp_path):
@@ -1194,3 +1234,132 @@ def test_down_alarm_lists_what_is_down(tmp_path, monkeypatch):
         assert client.get("/api/down").json()["down"] == [{"name": "Switch", "website": False, "since": 123},
                                                           {"name": "Forum", "website": True, "since": None}]
         assert 'id="alarm"' in client.get("/").text
+
+
+FRITZ_LOG = "19.12.26 11:22:33 Internet connection established successfully.\n19.12.26 11:22:01 DSL synchronization failed.\n18.12.26 09:00:00 FRITZ!Box started."
+
+
+def fake_fritzbox(password="right-pass"):
+    """A stand-in FRITZ!Box: UPnP status for anyone, TR-064 behind digest login as the real one does."""
+    import hashlib as h
+    import http.server
+    import re as regex
+    import threading
+    calls = {"secret": 0, "bytes": 1_000_000}
+    md5 = lambda text: h.md5(text.encode()).hexdigest()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            action = self.headers["SoapAction"].split("#")[1]
+            if self.path.startswith("/upnp/"):
+                calls["secret"] += 1
+                auth = dict(regex.findall(r'(\w+)="?([^",]*)"?', self.headers.get("Authorization", "")))
+                expected = md5(":".join([md5(f"homenms:F!Box SOAP-Auth:{password}"), "n0nce", auth.get("nc", ""),
+                                         auth.get("cnonce", ""), "auth", md5(f"POST:{self.path}")]))
+                if auth.get("username") != "homenms" or auth.get("response") != expected:
+                    self.send_response(401)
+                    self.send_header("WWW-Authenticate", 'Digest realm="F!Box SOAP-Auth", nonce="n0nce", qop="auth", algorithm=MD5')
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+            calls["bytes"] += 7_500_000
+            values = {
+                "GetCommonLinkProperties": {"WANAccessType": "DSL", "PhysicalLinkStatus": "Up",
+                                            "Layer1UpstreamMaxBitRate": 14380000, "Layer1DownstreamMaxBitRate": 78136000},
+                "GetAddonInfos": {"X_AVM_DE_TotalBytesReceived64": calls["bytes"], "X_AVM_DE_TotalBytesSent64": calls["bytes"] // 10},
+                "GetStatusInfo": {"ConnectionStatus": "Connected", "Uptime": 1003126, "LastConnectionError": "ERROR_NONE"},
+                "GetInfo": {"ModelName": "FRITZ!Box 7530", "SoftwareVersion": "164.08.26", "UpTime": 90000, "DeviceLog": FRITZ_LOG}
+                if "deviceinfo" in self.path else {"DownstreamNoiseMargin": 60, "UpstreamNoiseMargin": 75, "DownstreamAttenuation": 180,
+                                                   "UpstreamAttenuation": 120, "DownstreamMaxRate": 95000, "UpstreamMaxRate": 30000},
+                "GetStatisticsTotal": {"CRCErrors": 10 + calls["secret"], "FECErrors": 500, "ATUCCRCErrors": 3},
+            }[action]
+            reply = ("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body>"
+                     f"<u:{action}Response xmlns:u=\"x\">" + "".join(f"<New{k}>{v}</New{k}>" for k, v in values.items())
+                     + f"</u:{action}Response></s:Body></s:Envelope>").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/xml")
+            self.send_header("Content-Length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, calls
+
+
+def test_fritzbox_line_traffic_and_log(tmp_path, monkeypatch):
+    from homenms.collectors.fritzbox import FritzboxCollector, log_lines
+    from homenms.logs import LogStore
+    monkeypatch.setenv("NMS_FRITZ_PASSWORD", "right-pass")
+    server, calls = fake_fritzbox()
+    port = server.server_address[1]
+    try:
+        config = load_config(write(tmp_path, f"""
+credentials:
+  fritz: {{version: web, username: homenms, password: "${{NMS_FRITZ_PASSWORD}}"}}
+devices:
+  - name: FRITZ!Box
+    type: router
+    host: 127.0.0.1
+    checks: {{fritzbox: {{credential: fritz, port: {port}}}}}
+"""))
+        assert [(s.id, s.type) for s in config.logs] == [("FRITZ!Box/Event log", "fritzbox")]
+        logs = LogStore(config.database)
+        box = config.devices[0]
+        collector = FritzboxCollector(box, box.checks["fritzbox"], config)
+        first = asyncio.run(collector.poll())
+        assert first.ok and not first.alerts, first.alerts
+        metrics = {m.key: m.value for m in first.metrics}
+        assert metrics["sync.down"] == 78136000 and metrics["margin.down"] == 6.0 and metrics["attenuation.down"] == 18.0
+        assert metrics["attainable.up"] == 30_000_000 and "if.DSL.in" not in metrics  # traffic needs two readings
+        assert first.facts["Firmware"] == "FRITZ!OS 164.08.26" and first.facts["Connected for"] == "11 d 14 h"
+        second = asyncio.run(collector.poll())
+        metrics = {m.key: m.value for m in second.metrics}
+        assert metrics["if.DSL.in"] > metrics["if.DSL.out"] > 0 and metrics["errors.crc"] > 0
+        assert second.traffic_interface == "DSL"
+        rows = logs.query("FRITZ!Box/Event log")
+        lines = rows["lines"] if isinstance(rows, dict) else rows
+        assert len(lines) == 3  # read twice, stored once
+        assert [m for _, m in log_lines(FRITZ_LOG)][0] == "FRITZ!Box started."
+        collector.close()
+        logs.close()
+
+        monkeypatch.setenv("NMS_FRITZ_PASSWORD", "wrong-pass")  # turned down: says so, and stops trying
+        wrong = FritzboxCollector(box, box.checks["fritzbox"], load_config(write(tmp_path, (tmp_path / "config.yaml").read_text())))
+        before = calls["secret"]
+        result = asyncio.run(wrong.poll())
+        assert result.ok and any("turned down" in a.text for a in result.alerts)
+        assert "sync.down" in {m.key for m in result.metrics}  # the line speed needs no password
+        tried = calls["secret"] - before
+        asyncio.run(wrong.poll())
+        assert calls["secret"] - before == tried
+        wrong.close()
+
+        no_password = FritzboxCollector(box, {"port": port}, config)
+        result = asyncio.run(no_password.poll())
+        assert result.ok and "Model" not in result.facts and {m.key for m in result.metrics} == {"sync.down", "sync.up"}
+    finally:
+        server.shutdown()
+    unreachable = FritzboxCollector(box, {"port": 9}, config)
+    result = asyncio.run(unreachable.poll())
+    assert not result.ok and "UPnP" in result.error
+
+
+def test_admin_sets_up_a_fritzbox(tmp_path):
+    from homenms.configfile import ConfigEditor
+    path = write(tmp_path, "devices: []\n")
+    editor = ConfigEditor(path)
+    editor.set_credential({"name": "fritz", "version": "web", "username": "homenms", "password": "box-pass-123"}, create=True)
+    editor.set_device({"name": "FRITZ!Box", "type": "router", "host": "192.168.1.1", "ping": True,
+                       "fritzbox": True, "fritzbox_credential": "fritz"}, create=True)
+    editor.save()
+    assert "box-pass-123" not in path.read_text() and "box-pass-123" in (tmp_path / ".env").read_text()
+    [cred] = ConfigEditor(path).credentials()
+    assert cred["username"] == "homenms" and cred["version"] == "web"
+    [device] = ConfigEditor(path).devices()
+    assert device["fritzbox"] and device["fritzbox_credential"] == "fritz" and device["type"] == "router"
+    assert load_config(path).logs[0].id == "FRITZ!Box/Event log"

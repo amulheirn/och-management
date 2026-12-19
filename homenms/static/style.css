@@ -269,6 +269,9 @@ label .buttons { flex-wrap: nowrap; } label .buttons input { min-width: 0; flex:
 @media (max-width: 560px) { .sites .more { padding-left: 18px; } .sites .time { display: none; } }
 .parked { display: flex; align-items: center; gap: 14px; }
 .parked > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.visits { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.visits summary { cursor: pointer; color: var(--muted); }
+.visit-list { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 .car-pic { flex: none; width: 150px; height: auto; transition: filter .4s, opacity .4s; filter: drop-shadow(0 5px 3px #0003); }
 .car-pic.away { filter: grayscale(1) drop-shadow(0 5px 3px #0002); opacity: .45; }  /* not on the Wi-Fi: asleep or out */
 @media (max-width: 420px) { .car-pic { width: 120px; } }
@@ -413,6 +416,9 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
   font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 16px rgb(0 0 0 / .25);
   animation: alarm 1.2s ease-in-out infinite; }
 .alarm[hidden] { display: none; }
+.alarm.calm { background: none; color: var(--muted); font-size: 15px; font-weight: 600; box-shadow: none; animation: none; padding: 5px 14px;
+  border: 1px solid var(--line); }
+.alarm.calm .bell { color: var(--good); }
 .alarm .bell { margin-right: 8px; }
 .alarm a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .alarm a:hover, .alarm a:focus-visible { text-decoration-thickness: 3px; }

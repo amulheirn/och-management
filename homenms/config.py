@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 
-DEVICE_TYPES = ("firewall", "printer", "camera", "server", "accesspoint", "switch", "nas", "battery", "tv", "alarm", "car", "other")
+DEVICE_TYPES = ("firewall", "router", "printer", "camera", "server", "accesspoint", "switch", "nas", "battery", "tv", "alarm", "car", "other")
 VENDORS = ("apple", "canon", "fortinet", "foscam", "imou", "lg", "netgear", "sigenergy", "synology", "xsense", "fiat")  # the ones with an icon
 CARD_STYLES = ("graph", "bar", "number")
 # Also keeps a host from being read as a command-line option by ping or ssh.
@@ -40,7 +40,7 @@ class LogSource:
     id: str
     device: str
     label: str
-    type: str                # syslog | ssh
+    type: str                # syslog | ssh | fritzbox (read by the FRITZ!Box check)
     host: str
     options: Dict[str, Any]
     traffic: bool = False    # shown on the Traffic page and counted in top talkers
@@ -321,7 +321,7 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
             used = options.get("credential")
             if used and used not in credentials:
                 raise ConfigError(f"{name}: there is no credential called '{used}'")
-            if used and (str(credentials[used]["version"]) == "web") != (check == "netgear"):
+            if used and (str(credentials[used]["version"]) == "web") != (check in ("netgear", "fritzbox")):
                 raise ConfigError(f"{name}: '{used}' is the wrong kind of credential for the {check} check")
         devices.append(Device(
             name=str(name), host=str(host), type=kind, checks=checks,
@@ -332,6 +332,8 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
         if "wifi" in checks and not MAC.match(str((checks["wifi"] or {}).get("mac", ""))):
             raise ConfigError(f"{name}: the wifi check needs the device's mac address, like 00:00:5e:00:53:01")
         logs += _log_sources(devices[-1], entry.get("logs"), syslog_port)
+        if (checks.get("fritzbox") or {}).get("credential"):  # its event log, read with the line details
+            logs.append(LogSource(f"{name}/Event log", str(name), "Event log", "fritzbox", str(host), {}))
     devices += _websites(raw.get("websites"), devices, default_interval)
     slideshow_folder, slideshow_every = _slideshow(raw.get("slideshow"), base)
     return Config(

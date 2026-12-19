@@ -36,6 +36,7 @@ class WifiCollector(Collector):
         self.conn = sqlite3.connect(str(config.database), check_same_thread=False)
         self.conn.execute("CREATE TABLE IF NOT EXISTS wifi_seen (mac TEXT PRIMARY KEY, ap TEXT, seen REAL) WITHOUT ROWID")
         self.logged: Optional[float] = None  # the last firewall log line about it from before the app started
+        WIFI.watch(self.mac, device.name)  # so its signal is recorded while it's connected
 
     def _logged_before(self) -> float:
         if self.logged is None:

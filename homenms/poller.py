@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from .collectors import COLLECTORS, CheckResult
 from .collectors.snmp import SnmpCollector
+from .collectors.wifi import WifiCollector
 from .config import Config, ConfigError, Device
 from .db import Store
 from .presence import WIFI
@@ -14,6 +15,8 @@ from .presence import WIFI
 log = logging.getLogger(__name__)
 
 STATUS_VALUE = {"down": 0, "warning": 1, "up": 2, "off": 3}
+FOLLOW = 10  # seconds between quick reads of an access point's clients while a watched device (a car) is on it
+FOLLOW_FOR = 30 * 60  # then back to the usual polls, in case it stays connected (charging, say)
 # Device types that are often switched off: not answering means off, not a fault.
 SLEEPERS = ("tv",)
 
@@ -110,6 +113,8 @@ class Poller:
         self.store = store
         self.devices = {d.name: DevicePoller(d, config) for d in config.devices}
         self.tasks: List[asyncio.Task] = []
+        self.following: Dict[str, asyncio.Task] = {}  # access point -> its quick reads, while a car is on it
+        self.followers: Dict[str, SnmpCollector] = {}  # their own SNMP sessions, apart from the usual polls
 
     def start(self) -> None:
         self.tasks = [asyncio.create_task(self._loop(d)) for d in self.devices.values()]
@@ -124,12 +129,47 @@ class Poller:
                 self.store.write(poller.device.name, state["last_poll"], poller.samples())
                 if state["clients"] is not None:  # an access point: who is on it, for presence checks
                     WIFI.report(poller.device.name, state["clients"], poller.device.poll_interval)
+                    self._signals(state["clients"], state["last_poll"])
+                    if WIFI.signals(state["clients"]):
+                        self._follow(poller)
                 if state["status"] != previous:
                     log.info("%s is %s %s", state["name"], state["status"], "; ".join(state["alerts"]))
                     previous = state["status"]
             except Exception:  # e.g. disk full: keep trying
                 log.exception("%s: poll failed", poller.device.name)
             await asyncio.sleep(max(1, poller.device.poll_interval - (time.monotonic() - started)))
+
+    def _signals(self, clients: List[Dict[str, Any]], ts: int) -> None:
+        for device, signal in WIFI.signals(clients).items():
+            self.store.write(device, ts, {"signal": signal})
+
+    def _follow(self, poller: DevicePoller) -> None:
+        """Read the access point's clients every few seconds while a watched device is on it."""
+        name = poller.device.name
+        if name in self.following and not self.following[name].done():
+            return
+        if name not in self.followers:
+            options = poller.device.checks.get("snmp")
+            if not options or options.get("credential") not in self.config.credentials:
+                return
+            self.followers[name] = SnmpCollector(poller.device, options, self.config)
+        task = asyncio.create_task(self._follow_loop(name, self.followers[name]))
+        self.following[name] = task
+        self.tasks = [t for t in self.tasks if not t.done()] + [task]
+
+    async def _follow_loop(self, ap: str, snmp: SnmpCollector) -> None:
+        until = time.monotonic() + FOLLOW_FOR
+        while time.monotonic() < until:
+            await asyncio.sleep(FOLLOW)
+            try:
+                clients = await snmp.airport_clients()
+            except Exception as exc:  # the usual poll will notice if the access point has gone
+                log.debug("%s: quick client read failed: %s", ap, exc)
+                return
+            WIFI.report(ap, clients, FOLLOW)
+            self._signals(clients, int(time.time()))
+            if not WIFI.signals(clients):
+                return  # it has gone: asleep or away
 
     async def _prune_loop(self) -> None:
         while True:
@@ -151,6 +191,11 @@ class Poller:
                 self.devices[device.name] = DevicePoller(device, config)
         for leftover in old.values():
             leftover.close()
+        for follower in self.followers.values():
+            follower.close()
+        self.followers, self.following = {}, {}
+        WIFI.watched = {c.mac: name for name, d in self.devices.items() for c in d.collectors.values()
+                        if isinstance(c, WifiCollector) and c.mac}  # without devices that have gone
         WIFI.forget(list(self.devices))
         self.start()
 
@@ -163,3 +208,5 @@ class Poller:
         await self._cancel()
         for device in self.devices.values():
             device.close()
+        for follower in self.followers.values():
+            follower.close()

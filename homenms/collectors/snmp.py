@@ -371,15 +371,19 @@ class SnmpCollector(Collector):
         result.vendor = "apple"
         if number(found.get(uptime)):
             result.facts["Uptime"] = duration(number(found[uptime]))  # the standard one is nonsense on these
+        result.clients = await self.airport_clients()
+        result.metrics.append(Metric("clients", "Wi-Fi clients", len(result.clients)))
+
+    async def airport_clients(self) -> List[Dict[str, Any]]:
+        """An AirPort's Wi-Fi clients: MAC, signal (dBm), speed, seconds connected and band."""
         table = f"{AIRPORT}.2.2.1"
         macs, rates, joined, signals, speeds = [await self.walk(f"{table}.{n}") for n in (1, 3, 4, 6, 8)]
-        result.clients = [{
+        return [{
             "mac": text(mac).lower(), "signal": number(signals.get(index)), "speed": number(speeds.get(index)),
             "connected": number(joined.get(index)),
             # Only 2.4 GHz has the 1-11 Mbps rates.
             "band": "2.4 GHz" if text(rates.get(index)).startswith("1(") or " 11" in text(rates.get(index)) else "5 GHz",
         } for index, mac in macs.items()]
-        result.metrics.append(Metric("clients", "Wi-Fi clients", len(result.clients)))
 
     async def _synology(self, result: CheckResult) -> None:
         """Model, temperature, and the health of disks and volumes. Other makes of NAS return nothing here."""

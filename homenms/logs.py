@@ -184,7 +184,7 @@ class LogManager:
         self.talkers = talkers
         self.store = store
         self.sources = {s.id: s for s in config.logs}
-        self.state = {s.id: {"connected": False, "error": None} for s in config.logs}
+        self.state = {s.id: {"connected": s.type == "fritzbox", "error": None} for s in config.logs}  # the box's is read by its check
         self.by_address: Dict[Tuple[str, int], LogSource] = {}
         self.recent: "OrderedDict[bytes, None]" = OrderedDict()
         self.unknown = set()
