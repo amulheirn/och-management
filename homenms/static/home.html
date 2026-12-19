@@ -26,14 +26,22 @@
   </figure>
   <section id="power" class="panel power" aria-labelledby="power-title" hidden>
     <div class="meter">
-      <h2 id="power-title">Electricity we're using</h2>
+      <h2 id="power-title">Electricity usage right now</h2>
       <svg id="gauge" viewBox="0 0 240 138" role="img" aria-labelledby="power-words"></svg>
       <p id="power-words" class="words"></p>
       <p id="power-from" class="from muted"></p>
     </div>
     <div class="today">
-      <h2>Today: where it came from, and where it went</h2>
+      <div class="flow-head">
+        <h2 id="flow-title">Where our electricity came from, and where it went</h2>
+        <div id="flow-days" class="segmented" role="group" aria-label="Which day">
+          <button type="button" data-day="yesterday" aria-pressed="true">Yesterday</button>
+          <button type="button" data-day="today" aria-pressed="false">Today so far</button>
+        </div>
+      </div>
+      <p id="flow-when" class="flow-when muted"></p>
       <div id="flow" class="energy-chart"></div>
+      <p id="flow-story" class="flow-story"></p>
     </div>
   </section>
   </div>

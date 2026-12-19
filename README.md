@@ -99,8 +99,14 @@ power the house is using now, with a face and a word for the children: green is 
 amber about usual, red more than usual ("Switch off what you're not using"). Usual is learned from
 the last two weeks of readings: the quietest 40% are green and the busiest 20% red, so the dial suits
 the house rather than a national average. Until there's a day of readings it guesses (0.5 and 1.5 kW).
-Beside it, where the power is coming from now (sun, battery, grid), and the battery tile's chart of
-where today's energy came from and went. It updates every 30 seconds.
+Under the dial, where the power is coming from now (sun, battery, grid); it updates every 30 seconds.
+Beside it, a chart of where the electricity came from and where it went. It shows **yesterday** by
+default: a whole day, the same all day, and matching the Sigenergy app's figures for that day. **Today
+so far** shows midnight until now instead (in the morning that's mostly the overnight charge). Below it,
+a sentence or two a child could follow: how much the house used, how much of it the sun and battery
+covered, whether most of the grid's electricity went into the battery, and anything sold back. Flows
+under 1% of the day are left out so the labels stay readable; the Nerd Zone's battery tile shows them
+all, a day at a time.
 
 **The alarm**: if any device or website is down, a red pill blinks at the top of the page, such as
 "🚨 OCHswitch is down". Each name is a link to its card in the Nerd Zone (or its row on the Websites

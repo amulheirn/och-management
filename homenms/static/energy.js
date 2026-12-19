@@ -20,8 +20,11 @@ function spread(centres, gap, top, bottom) {
   return out;
 }
 
-function energyChart(data, width) {
-  const left = ENERGY_SOURCES.filter(k => data.sources[k] > 0), right = ENERGY_USES.filter(k => data.uses[k] > 0);
+// minShare: leave out sources, uses and flows smaller than this share of the whole, so the labels stay readable.
+function energyChart(data, width, { minShare = 0 } = {}) {
+  const whole = Math.max(...[data.sources, data.uses].map(side => Object.values(side).reduce((n, v) => n + v, 0)));
+  const big = value => value > 0 && value >= whole * minShare;
+  const left = ENERGY_SOURCES.filter(k => big(data.sources[k])), right = ENERGY_USES.filter(k => big(data.uses[k]));
   const total = Math.max(left.reduce((n, k) => n + data.sources[k], 0), right.reduce((n, k) => n + data.uses[k], 0));
   const narrow = width < 480;  // no room for shares beside the amounts; they're in the tooltips
   const LABEL = narrow ? 64 : 100, BAR = 10, GAP = 12, LINE = 40;
@@ -38,7 +41,7 @@ function energyChart(data, width) {
   const bands = svg("g", { class: "bands" });
   for (const f of [...data.flows].sort((a, b) => ENERGY_USES.indexOf(a.to) - ENERGY_USES.indexOf(b.to))) {
     const a = from[f.from], b = to[f.to];
-    if (!a || !b) continue;
+    if (!a || !b || !big(f.kwh)) continue;
     const h = f.kwh * scale, ya = a.y + a.used, yb = b.y + b.used;
     a.used += h; b.used += h;
     const path = svg("path", { fill: ENERGY[f.from].color, d: `M${x0 + BAR},${ya}C${mid},${ya} ${mid},${yb} ${x1},${yb}`

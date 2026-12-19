@@ -326,18 +326,50 @@ function showPower(p) {
   const t = where(p.home, p.scale), zone = ZONES[Math.min(2, Math.floor(t * 3))];
   needle.classList.remove("idle");
   needle.style.transform = `rotate(${-90 + t * 180}deg)`;
-  $("power-words").replaceChildren(el("span", { className: "kw" }, kw(p.home)), " ",
+  // The dial shows how much; the number is still there for screen readers and on hover.
+  $("power-words").replaceChildren(el("span", { className: "sr-only" }, `${kw(p.home)}: `),
     el("span", { className: "mood" }, `${zone.face} ${zone.words}`));
+  $("gauge").querySelector("title")?.remove();
+  $("gauge").prepend(svg("title", {}, `Using ${kw(p.home)} now`));
   $("power-from").textContent = sources(p);
   $("power").dataset.device = p.device;
 }
 
-let flowData = null;
+// Where the electricity came from and went: yesterday (a whole day, the same all day) or today so far.
+let flowData = null, flowDay = "yesterday", flowChosen = false;
+const dayBefore = () => { const d = new Date(); d.setDate(d.getDate() - 1); return localDate(d); };
+const share = (part, whole) => whole > 0 ? Math.round(100 * part / whole) : 0;
+// A sentence or two a child could follow, worked out from the numbers.
+function flowStory(d) {
+  const flow = (from, to) => d.flows.find(f => f.from === from && f.to === to)?.kwh ?? 0;
+  const home = d.uses.home, ours = flow("solar", "home") + flow("battery", "home"), lines = [];
+  if (home > 0) {
+    const covered = share(ours, home);
+    lines.push(covered >= 95 ? `The house used ${kwh(home)}, and the sun and the battery covered almost all of it 🎉`
+      : covered >= 5 ? `The house used ${kwh(home)}. The sun and the battery covered ${covered}% of it; the rest came from the grid.`
+      : `The house used ${kwh(home)}, nearly all of it from the grid.`);
+  }
+  const bought = d.sources.grid, stored = flow("grid", "battery");
+  if (stored >= 1 && stored >= bought * 0.3)
+    lines.push(`${stored >= bought * 0.5 ? "Most" : "Some"} of the electricity from the grid went into the battery, to use later.`);
+  if (d.sources.solar >= 0.5) lines.push(`The sun made ${kwh(d.sources.solar)} ☀️`);
+  if (d.uses.grid >= 0.5) lines.push(`We sold ${kwh(d.uses.grid)} back to the grid.`);
+  return lines.join(" ");
+}
 function drawFlow() {
   const box = $("flow");
   if (!flowData || !box.clientWidth) return;
-  box.replaceChildren(flowData.flows.length ? energyChart(flowData, box.clientWidth)
-    : el("p", { className: "muted" }, "Nothing measured yet today."));
+  box.replaceChildren(flowData.flows.length ? energyChart(flowData, box.clientWidth, { minShare: 0.01 })
+    : el("p", { className: "muted" }, flowDay === "today" ? "Nothing measured yet today." : "No readings for yesterday."));
+}
+function showFlow() {
+  const today = flowDay === "today";
+  for (const button of $("flow-days").children) button.setAttribute("aria-pressed", String(button.dataset.day === flowDay));
+  $("flow-when").textContent = today ? `Since midnight, up to ${timeFormat.format(new Date())}: the day isn't over yet.`
+    : `${new Date(`${flowData.day}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}, the whole day`
+      + (flowData.flows.length && flowData.covered < 0.5 ? " (the app was only running for part of it, so some of the split is estimated)." : ".");
+  $("flow-story").textContent = flowData.flows.length ? flowStory(flowData) : "";
+  drawFlow();
 }
 async function loadPower() {
   try { showPower(await api("/api/power")); } catch { /* try again shortly */ }
@@ -345,8 +377,23 @@ async function loadPower() {
 async function loadFlow() {
   const device = $("power").dataset.device;
   if (!device) return;
-  try { flowData = await api("/api/energy", { device }); drawFlow(); } catch { /* keep the last one */ }
+  try {
+    let data = await api("/api/energy", { device, day: flowDay === "today" ? localDate() : dayBefore() });
+    if (!flowChosen && flowDay === "yesterday" && !data.flows.length) {  // no readings yesterday: today's will have to do
+      flowDay = "today";
+      data = await api("/api/energy", { device, day: localDate() });
+    }
+    flowData = data;
+    showFlow();
+  } catch { /* keep the last one */ }
 }
+$("flow-days").addEventListener("click", event => {
+  const day = event.target.closest("button")?.dataset.day;
+  if (!day || day === flowDay) return;
+  flowDay = day;
+  flowChosen = true;
+  loadFlow();
+});
 loadPower().then(loadFlow);
 setInterval(loadPower, 30 * 1000);
 setInterval(loadFlow, 5 * 60 * 1000);

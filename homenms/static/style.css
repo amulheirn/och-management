@@ -436,10 +436,10 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 /* Home: the power gauge and today's energy */
 .home .left { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
 .home .left .frame { flex: 1; }
-.power { margin: 0; padding: 16px 20px; display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.power { margin: 0; padding: 16px 20px; display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); gap: 28px; align-items: start; }
 .power h2 { font-size: 15px; margin-bottom: 6px; }
 .power .meter { text-align: center; }
-#gauge { display: block; width: 100%; max-width: 280px; margin: 0 auto; overflow: visible; }
+#gauge { display: block; width: 100%; max-width: 210px; margin: 0 auto; overflow: visible; }
 #gauge .zone { fill: none; stroke-width: 20; }
 #gauge .tick { fill: var(--muted); font-size: 11px; }
 #gauge .hand { fill: var(--text); }
@@ -451,6 +451,13 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 .power .mood { font-size: 15px; font-weight: 600; }
 .power .from { margin: 6px 0 0; font-size: 13px; }
 .power .today { min-width: 0; }
+.flow-head { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 2px; }
+.flow-head h2 { margin: 0 !important; }
+.flow-head .segmented button { padding: 2px 10px; font-size: 13px; color: var(--text); }
+.flow-head .segmented [aria-pressed=true] { color: var(--surface); }
+.flow-when { margin: 0 0 8px; font-size: 13px; }
+.flow-story { margin: 8px 0 0; font-size: 14px; }
+.flow-story:empty { display: none; }
 @media (max-width: 900px) {
   .home .left { display: contents; }
   .power { order: 1; grid-template-columns: minmax(0, 1fr); }
