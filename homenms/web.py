@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from .auth import SESSION_SECONDS, Auth, Locked
+from .calendars import Calendars
 from .collectors.http import Icons
 from .config import Config, ConfigError
 from .configfile import ConfigEditor
@@ -92,7 +93,7 @@ class Runtime:
         self.hosts.backfill(s.id for s in config.logs if s.type == "syslog")
         WIFI.hosts = self.hosts  # so the car's check can see what the firewall has logged
         self.arp: Optional[asyncio.Task] = None
-        self.photos, self.weather = Photos(), Weather()
+        self.photos, self.weather, self.calendars = Photos(), Weather(), Calendars()
         self.photo_task: Optional[asyncio.Task] = None
         self.scales: Dict[str, Any] = {}  # device: (when worked out, the power gauge's scale)
         self.rescan = asyncio.Event()
@@ -245,6 +246,19 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
         if not config.site_location:
             return {"enabled": True, "located": False}
         return {"enabled": True, **await running().weather.get(*config.site_location)}
+
+    @app.get("/api/down")
+    async def down():
+        """What's down just now, for the Home page's alarm: names only, so it stays brief."""
+        return {"down": [{"name": name, "website": d.state["type"] == "website", "since": d.state["last_seen"]}
+                         for name, d in running().poller.devices.items() if d.state["status"] == "down"]}
+
+    @app.get("/api/calendar")
+    async def calendar():
+        calendars = running().config.calendars
+        if not calendars:
+            return {"enabled": False}
+        return {"enabled": True, **await running().calendars.today(calendars)}
 
     @app.get("/api/power")
     async def power():
@@ -443,12 +457,14 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
         editor = ConfigEditor(config_path)
         runtime = running()
         photos = runtime.photos
+        links = dict(runtime.config.calendars)
         return {"devices": editor.devices(), "websites": editor.websites(), "credentials": editor.credentials(),
                 "syslog_port": runtime.config.syslog_port, "site": {"name": runtime.config.site_name, "logo": logo_path.exists(),
                 "weather": runtime.config.weather,
                 **dict(zip(("latitude", "longitude"), runtime.config.site_location or (None, None)))},
                 "slideshow": {**editor.slideshow(), "found": len(photos.found), "error": photos.error,
-                              "looked": photos.scanned, "path": str(runtime.config.slideshow_folder or "")}}
+                              "looked": photos.scanned, "path": str(runtime.config.slideshow_folder or "")},
+                "calendars": [{**c, **runtime.calendars.status(links.get(c["name"], ""))} for c in editor.calendars()]}
 
     async def edit(change) -> Dict[str, Any]:
         async with running().lock:
@@ -550,6 +566,29 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
             return await poller.poll()
         finally:
             poller.close()
+
+    async def calendar_saved(change) -> Dict[str, Any]:
+        """Save, then read the calendars straight away, so the answer says whether the link works."""
+        before = dict(running().config.calendars)
+        await edit(change)
+        runtime = running()
+        for name, url in runtime.config.calendars:
+            if before.get(name) != url:
+                runtime.calendars.forget(url)
+        await runtime.calendars.today(runtime.config.calendars)
+        return listing()
+
+    @api.post("/calendars")
+    async def add_calendar(data: Dict[str, Any] = Body()):
+        return await calendar_saved(lambda e: e.set_calendar(data, create=True))
+
+    @api.put("/calendars")
+    async def change_calendar(data: Dict[str, Any] = Body()):
+        return await calendar_saved(lambda e: e.set_calendar(data, create=False))
+
+    @api.delete("/calendars")
+    async def remove_calendar(name: str):
+        return await edit(lambda e: e.delete_calendar(name))
 
     @api.post("/credentials")
     async def add_credential(data: Dict[str, Any] = Body()):

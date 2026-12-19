@@ -5,6 +5,7 @@ Secrets go to .env, with config.yaml referring to them as ${NAME}. They are neve
 import io
 import os
 import re
+import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -255,6 +256,60 @@ class ConfigEditor:
             self.doc.insert(keys.index("site") + 1 if "site" in keys else 0, "slideshow", entry)
         else:
             self.doc["slideshow"] = entry
+
+    # --- home page calendars ---
+
+    def calendars(self) -> List[Dict[str, Any]]:
+        """Each calendar's name and whose it is (Apple, Google...): never its link, which is a secret."""
+        result = []
+        for entry in self.doc.get("calendars") or []:
+            host = urllib.parse.urlsplit(self._value(entry.get("url")).replace("webcal://", "https://", 1)).hostname or ""
+            kind = "Apple" if host.endswith("icloud.com") else "Google" if host.endswith("google.com") else host
+            result.append({"name": str(entry.get("name")), "kind": kind})
+        return result
+
+    def _find_calendar(self, name: str) -> int:
+        for i, entry in enumerate(self.doc.get("calendars") or []):
+            if str(entry.get("name")) == name:
+                return i
+        raise ConfigError(f"there is no calendar called '{name}'")
+
+    def set_calendar(self, data: Dict[str, Any], create: bool) -> str:
+        """Add a calendar, or change one; a blank link when changing keeps the one saved."""
+        name = _text(data.get("name"), "the name")
+        url = str(data.get("url") or "").strip()
+        if not name or len(name) > 60:
+            raise ConfigError("the calendar needs a name of up to 60 characters")
+        if create or url:
+            if not url:
+                raise ConfigError("paste the calendar's private iCal link")
+            if not url.lower().startswith(("https://", "http://", "webcal://")) or len(url) > 2000:
+                raise ConfigError("the link should start with https:// or webcal://: copy it from the calendar's sharing settings")
+        if create:
+            if any(str(e.get("name")) == name for e in self.doc.get("calendars") or []):
+                raise ConfigError(f"there is already a calendar called '{name}'")
+            entry: Any = {"name": name}
+            if "calendars" not in self.doc and hasattr(self.doc, "insert"):
+                keys = list(self.doc)  # just after the other home page settings, where it's easy to find
+                after = max([keys.index(k) for k in ("site", "slideshow") if k in keys], default=-1)
+                self.doc.insert(after + 1, "calendars", [])
+            self._section("calendars", []).append(entry)
+        else:
+            entry = self.doc["calendars"][self._find_calendar(str(data.get("original") or name))]
+            if name != str(entry.get("name")) and any(str(e.get("name")) == name for e in self.doc["calendars"]):
+                raise ConfigError(f"there is already a calendar called '{name}'")
+            entry["name"] = name
+        if url:
+            self._store(f"calendar_{name}", entry, "url", url)
+        return name
+
+    def delete_calendar(self, name: str) -> None:
+        calendars = self.doc.get("calendars") or []
+        entry = calendars[self._find_calendar(name)]
+        calendars.remove(entry)
+        if not calendars:
+            self.doc.pop("calendars", None)
+        self._forget_unused([str(entry.get("url"))])
 
     # --- devices ---
 

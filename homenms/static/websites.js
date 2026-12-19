@@ -3,6 +3,7 @@
 const RANGES = [[1, "1 hour"], [6, "6 hours"], [24, "24 hours"], [168, "7 days"]];
 const open = { name: null, hours: 24 };
 let sites = [];
+let siteWanted = wantedCard("site");  // arriving from the Home page's alarm
 const badge = status => el("span", { className: `status ${status}` }, el("i", { "aria-hidden": "true" }, STATUS[status][0]), STATUS[status][1]);
 const latency = d => d.metrics.find(m => m.key === "http.latency");
 
@@ -78,6 +79,8 @@ async function refresh() {
     summary.textContent = [`${count("up")} up`, count("warning") && `${count("warning")} warning`, count("down") && `${count("down")} down`,
       count("pending") && `${count("pending")} checking`].filter(Boolean).join(" · ");
     render();
+    const wanted = siteWanted && [...$("sites").children].find(li => li.dataset.name === siteWanted);
+    if (wanted) { siteWanted = null; flashCard(wanted); }
   } catch (error) {
     summary.className = "error";
     summary.textContent = `⚠ Not updating: can't reach the server (${error.message})`;

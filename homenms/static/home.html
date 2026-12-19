@@ -11,10 +11,16 @@
 <body class="homepage">
 <header>
   <h1><!--logo--><span id="site"><!--site--></span></h1>
+  <div id="alarm" class="alarm" role="alert" hidden></div>
   <nav><button id="fullscreen" class="action" title="Fill the screen: good for a tablet on the wall" hidden>Full screen</button><a href="/" aria-current=page>Home</a><a href="/nerd">Nerd Zone</a></nav>
 </header>
 <main class="home">
   <div class="left">
+  <section id="calendar" class="panel calendar" aria-labelledby="calendar-title" hidden>
+      <h2 id="calendar-title">Today</h2>
+      <ul id="events" class="events"></ul>
+      <p id="calendar-note" class="note muted" role="status"></p>
+  </section>
   <figure id="frame" class="frame panel">
     <img id="backdrop" alt="" aria-hidden="true">
     <img id="photo" alt="">

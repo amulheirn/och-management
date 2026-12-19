@@ -988,3 +988,187 @@ def test_power_api(tmp_path):
     path = write(tmp_path, "devices: []\n")
     with TestClient(create_app(load_config(path), path)) as client:
         assert client.get("/api/power").json() == {"available": False}
+
+
+FAMILY_ICS = """BEGIN:VCALENDAR\r
+VERSION:2.0\r
+X-WR-CALNAME:Family\r
+BEGIN:VTIMEZONE\r
+TZID:Europe/London\r
+X-LIC-LOCATION:Europe/London\r
+END:VTIMEZONE\r
+BEGIN:VEVENT\r
+UID:swim\r
+SUMMARY:Swimming\\, Lily\r
+DTSTART;TZID=Europe/London:20260106T170000\r
+DTEND;TZID=Europe/London:20260106T180000\r
+RRULE:FREQ=WEEKLY;BYDAY=TU,SA\r
+EXDATE;TZID=Europe/London:20261212T170000\r
+BEGIN:VALARM\r
+SUMMARY:Not an event\r
+TRIGGER:-PT15M\r
+END:VALARM\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:swim\r
+RECURRENCE-ID;TZID=Europe/London:20261219T170000\r
+SUMMARY:Swimming (moved)\r
+DTSTART;TZID=Europe/London:20261219T183000\r
+DTEND;TZID=Europe/London:20261219T193000\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:bins\r
+SUMMARY:Bins out\r
+DTSTART;VALUE=DATE:20260103\r
+DTEND;VALUE=DATE:20260104\r
+RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20271231\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:visit\r
+SUMMARY:Granny visiting\r
+DTSTART;VALUE=DATE:20261218\r
+DTEND;VALUE=DATE:20261222\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:party\r
+SUMMARY:Party\r
+LOCATION:12 High St\r
+DTSTART:20261219T150000Z\r
+DURATION:PT3H\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:off\r
+SUMMARY:Cancelled thing\r
+STATUS:CANCELLED\r
+DTSTART:20261219T100000Z\r
+DTEND:20261219T110000Z\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:folded\r
+SUMMARY:A long name that is folded\r
+  onto a second line\r
+DTSTART;TZID=/mozilla.org/20050126_1/Europe/London:20261219T080000\r
+DTEND;TZID=GMT Standard Time:20261219T083000\r
+END:VEVENT\r
+END:VCALENDAR\r
+"""
+
+
+def test_calendar_events_on_a_day(monkeypatch):
+    import datetime as dt
+    from homenms.calendars import local_zone, on_day, parse, web_address
+    monkeypatch.setenv("TZ", "Europe/London")
+    time.tzset()
+    local_zone.cache_clear()
+    try:
+        events = parse(FAMILY_ICS)
+
+        def day(text):
+            return [("all day" if e["all_day"] else dt.datetime.fromtimestamp(e["start"]).strftime("%H:%M"), e["title"])
+                    for e in on_day(events, dt.date.fromisoformat(text))]
+        assert day("2026-12-19") == [("all day", "Granny visiting"), ("all day", "Bins out"),
+                                     ("08:00", "A long name that is folded onto a second line"), ("15:00", "Party"), ("18:30", "Swimming (moved)")]
+        assert day("2026-12-12") == []                                   # skipped that week, and no bins
+        assert day("2026-06-16") == [("17:00", "Swimming, Lily")]        # the same time in summer
+        assert day("2026-12-22") == [("17:00", "Swimming, Lily")]        # Granny has gone: the end date is the day after
+        party = next(e for e in on_day(events, dt.date(2026, 12, 19)) if e["title"] == "Party")
+        assert party["end"] - party["start"] == 3 * 3600 and party["location"] == "12 High St"
+        assert web_address("webcal://p01-caldav.icloud.com/published/2/x") == "https://p01-caldav.icloud.com/published/2/x"
+        assert parse("not a calendar") == [] and parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:no start\r\nEND:VEVENT\r\nEND:VCALENDAR") == []
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
+        local_zone.cache_clear()
+
+
+def fake_calendar_server():
+    """Local stand-ins for an Apple and a Google calendar link: the tests never go online."""
+    import http.server
+    import threading
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            if self.path.startswith("/gone"):
+                self.send_error(404)
+                return
+            today = time.strftime("%Y%m%d")
+            body = (FAMILY_ICS if self.path.startswith("/family") else
+                    f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Football\r\nDTSTART;VALUE=DATE:{today}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/calendar")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}", asked
+
+
+def test_calendars_on_the_home_page(tmp_path):
+    from homenms.auth import Auth
+    from homenms.configfile import ConfigEditor
+    server, base, asked = fake_calendar_server()
+    path = write(tmp_path, "site: {name: Home}\ndevices: []\n")
+    editor = ConfigEditor(path)
+    with pytest.raises(ConfigError, match="https:// or webcal://"):
+        editor.set_calendar({"name": "Family", "url": "ftp://example.com/x.ics"}, create=True)
+    editor.set_calendar({"name": "Family", "url": f"{base}/family/private-secret.ics"}, create=True)
+    config = editor.save()
+    assert config.calendars == [("Family", f"{base}/family/private-secret.ics")]
+    assert "private-secret" not in path.read_text() and "private-secret" in (tmp_path / ".env").read_text()  # the link is a secret
+    with pytest.raises(ConfigError) as caught:
+        load_config(write(tmp_path, "calendars: [{name: A, url: 'gopher://x/private-secret'}]\ndevices: []\n"))
+    assert "private-secret" not in str(caught.value)  # errors never repeat the link
+    path = write(tmp_path, f"site: {{name: Home}}\ncalendars:\n  - {{name: Family, url: '${{NMS_CALENDAR_FAMILY_URL}}'}}\ndevices: []\n")
+    Auth(tmp_path / "auth.json").set_password("admin", "a-long-test-password")
+    try:
+        with TestClient(create_app(load_config(path), path)) as client:
+            client.headers["X-HomeNMS"] = "1"
+            today = client.get("/api/calendar").json()
+            assert today["enabled"] and today["calendars"] == ["Family"] and today["date"] == time.strftime("%Y-%m-%d")
+            client.get("/api/calendar")
+            assert len(asked) == 1  # kept: fetched at most every quarter of an hour
+            assert client.post("/api/session", json={"username": "admin", "password": "a-long-test-password"}).status_code == 200
+            listing = client.post("/api/admin/calendars", json={"name": "Kids' clubs", "url": f"{base}/clubs.ics"}).json()
+            assert [c["name"] for c in listing["calendars"]] == ["Family", "Kids' clubs"] and listing["calendars"][1]["events"] == 1
+            assert "clubs.ics" not in str(listing) and "private-secret" not in str(listing)
+            today = client.get("/api/calendar").json()
+            football = next(e for e in today["events"] if e["title"] == "Football")
+            assert football["all_day"] and football["calendar"] == "Kids' clubs" and football["colour"] == 1
+            listing = client.put("/api/admin/calendars", json={"original": "Family", "name": "Family", "url": f"{base}/gone.ics"}).json()
+            assert "no calendar at that link" in listing["calendars"][0]["error"]
+            assert client.get("/api/calendar").json()["problems"][0]["calendar"] == "Family"
+            listing = client.put("/api/admin/calendars", json={"original": "Kids' clubs", "name": "Clubs", "url": ""}).json()
+            assert [c["name"] for c in listing["calendars"]] == ["Family", "Clubs"]  # renamed, link kept
+            client.delete("/api/admin/calendars", params={"name": "Family"})
+            listing = client.delete("/api/admin/calendars", params={"name": "Clubs"}).json()
+            assert listing["calendars"] == [] and client.get("/api/calendar").json() == {"enabled": False}
+    finally:
+        server.shutdown()
+    assert "calendars" not in path.read_text() and "CALENDAR" not in (tmp_path / ".env").read_text()  # links forgotten too
+
+
+def test_down_alarm_lists_what_is_down(tmp_path, monkeypatch):
+    import homenms.web
+    made = []
+
+    async def quiet(self):  # no polling: the states are set by hand
+        made.append(self)
+    monkeypatch.setattr(homenms.web.Runtime, "start", quiet)
+    path = write(tmp_path, "devices:\n  - {name: Switch, host: 192.0.2.1}\n  - {name: TV, host: 192.0.2.2}\n"
+                           "websites:\n  - {name: Forum, url: 'https://127.0.0.1:9/'}\n")
+    with TestClient(create_app(load_config(path), path)) as client:
+        assert client.get("/api/down").json() == {"down": []}  # nothing checked yet
+        devices = made[0].poller.devices
+        devices["Switch"].state.update(status="down", last_seen=123)
+        devices["Forum"].state["status"] = "down"
+        devices["TV"].state["status"] = "off"  # switched off isn't down
+        assert client.get("/api/down").json()["down"] == [{"name": "Switch", "website": False, "since": 123},
+                                                          {"name": "Forum", "website": True, "since": None}]
+        assert 'id="alarm"' in client.get("/").text

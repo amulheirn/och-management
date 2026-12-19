@@ -172,7 +172,7 @@ function renderGroup(group, members) {
     el("div", { className: "muted" }, [`${up} of ${members.length - off} up`, off && `${off} off`, group.extra && group.extra(members)].filter(Boolean).join(" · "))));
   const wordmarks = members.some(d => isWordmark(d.vendor)) ? " wordmarks" : "";
   const links = members.some(d => d.link);  // then rows without one keep the space, so the badges line up
-  const row = d => el("div", { className: "row" }, el("button", { onclick: () => openDetail(d.name) }, el("span", { className: "mark" }, vendorIcon(d.vendor)),
+  const row = d => el("div", { className: "row", "data-device": d.name }, el("button", { onclick: () => openDetail(d.name) }, el("span", { className: "mark" }, vendorIcon(d.vendor)),
     el("div", { className: "about" }, el("div", {}, d.name), about(d) ? el("div", { className: "muted" }, about(d)) : null), badge(d.status)),
     deviceLink(d) || (links ? el("span", { className: "devlink" }) : null));
   if (!group.full) {
@@ -202,11 +202,25 @@ async function refreshDevices() {
     for (const [group, members] of groups) renderGroup(group, members);
     await Promise.all(single.map(d => renderCard(d, data.now, data.timeline_bucket)));
     if ($("detail").open) renderDetail();
+    if (cardWanted) requestAnimationFrame(goToCard);
     if (!energyStarted) { energyStarted = true; every(60000, refreshEnergy); }  // needs the device list
   } catch (error) {
     summary.className = "error";
     summary.textContent = `⚠ Not updating: can't reach the server (${error.message})`;
   }
+}
+
+// --- arriving from the Home page's alarm, at /nerd#device=Name: show its card ---
+let cardWanted = wantedCard("device");
+addEventListener("hashchange", () => { cardWanted = wantedCard("device"); if (cardWanted) goToCard(); });
+function goToCard() {
+  const name = cardWanted;
+  if (!devices.some(d => d.name === name)) return;  // not loaded yet: try after the next refresh
+  cardWanted = null;
+  const tile = [...$("tiles").children].find(n => n.dataset.tile === `device/${name}`)
+    || [...$("tiles").querySelectorAll(".row")].find(r => r.dataset.device === name)?.closest(".tile");
+  if (tile && !tile.hidden) flashCard(tile);
+  else openDetail(name);  // its tile is hidden: show the device anyway
 }
 
 // --- device detail ---

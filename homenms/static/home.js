@@ -1,5 +1,5 @@
 "use strict";
-// The family page: the time, the weather, and a photo from the NAS that changes on the hour.
+// The family page: the time, today's calendar, the weather, and a photo from the NAS that changes on the hour.
 
 // --- clock ---
 const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -75,6 +75,67 @@ async function loadWeather() {
 }
 loadWeather();
 setInterval(loadWeather, 10 * 60 * 1000);
+
+// --- the alarm: anything down, blinking at the top. Each name goes to its card. ---
+const ALARM_NAMES = 3;
+let alarmKey = "";
+async function loadAlarm() {
+  let down;
+  try { down = (await api("/api/down")).down; } catch { return; }  // keep what's shown
+  const key = JSON.stringify(down.map(d => d.name));
+  if (key === alarmKey) return;  // unchanged: don't make a screen reader say it again
+  alarmKey = key;
+  $("alarm").hidden = !down.length;
+  if (!down.length) return;
+  const card = d => el("a", { href: d.website ? `/websites#site=${encodeURIComponent(d.name)}` : `/nerd#device=${encodeURIComponent(d.name)}`,
+    title: `Show ${d.name}` }, d.name);
+  const names = down.slice(0, ALARM_NAMES).map(card);
+  const list = names.flatMap((a, i) => i === 0 ? [a] : [i === names.length - 1 && down.length <= ALARM_NAMES ? " and " : ", ", a]);
+  const more = down.length - ALARM_NAMES;
+  $("alarm").replaceChildren(el("span", { className: "bell", "aria-hidden": "true" }, "🚨"), ...list,
+    ...(more > 0 ? [el("a", { href: "/nerd" }, ` +${more} more`)] : []), down.length === 1 ? " is down" : " are down");
+  $("alarm").title = `${down.map(d => d.name).join(", ")} ${down.length === 1 ? "is" : "are"} down`;  // in full, if it's cut short
+}
+loadAlarm();
+setInterval(loadAlarm, 15 * 1000);
+
+// --- today's calendar ---
+const SHOWN = 5;  // events listed at once: the rest are counted
+let agenda = null;
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const clockTime = seconds => timeFormat.format(new Date(seconds * 1000));
+
+function showAgenda() {
+  const panel = $("calendar");
+  panel.hidden = !agenda?.enabled;
+  if (panel.hidden) return;
+  if (agenda.date !== localDate()) { loadAgenda(); return; }  // past midnight: it's a new day
+  const now = Date.now() / 1000, midnight = new Date().setHours(0, 0, 0, 0) / 1000;
+  const left = agenda.events.filter(e => e.end > now);
+  const several = agenda.calendars.length > 1;
+  $("events").replaceChildren(...left.slice(0, SHOWN).map(e => {
+    const on = !e.all_day && e.start <= now;
+    const when = e.all_day ? "All day" : on ? "Now" : clockTime(e.start);
+    const more = [!e.all_day && (e.start < midnight || on) && `until ${clockTime(e.end)}`, e.location, several && e.calendar].filter(Boolean);
+    return el("li", { className: on ? "on" : e.all_day ? "allday" : "" },
+      el("span", { className: "when" }, when),
+      el("span", { className: "what" },
+        el("span", { className: "title" }, several ? el("span", { className: "dot", style: { background: `var(--if${e.colour})` }, "aria-hidden": "true" }) : null, e.title),
+        more.length ? el("span", { className: "more" }, ` · ${more.join(" · ")}`) : null));
+  }));
+  const later = left.length - SHOWN;
+  const notes = [
+    !agenda.events.length ? "Nothing on the calendar today." : !left.length ? "That's everything for today 🎉" : later > 0 ? `and ${later} more later` : "",
+    ...agenda.problems.map(p => `Can't read ${p.calendar}${agenda.stale ? " (showing what it last said)" : ""}: ${p.error}.`)];
+  $("calendar-note").textContent = notes.filter(Boolean).join(" ");
+}
+async function loadAgenda() {
+  try { agenda = await api("/api/calendar"); } catch { /* keep what's shown; try again later */ }
+  showAgenda();
+}
+loadAgenda();
+setInterval(loadAgenda, 5 * 60 * 1000);
+setInterval(showAgenda, 30 * 1000);  // events drop off as they finish
 
 // --- photos ---
 const monthYear = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });

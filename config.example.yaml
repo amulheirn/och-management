@@ -7,6 +7,9 @@
 # slideshow:               # photos for the Home page
 #   folder: /Volumes/photo/Family   # a folder on this machine, such as a NAS share mounted here
 #   every: 3600            # seconds each photo is shown
+# calendars:               # today's events on the Home page, from each calendar's private iCal link
+#   - name: Family
+#     url: ${NMS_CALENDAR_FAMILY_URL}   # the link is a secret: keep it in .env
 server:
   host: 127.0.0.1      # 0.0.0.0 exposes it to your LAN
   require_login: false # true: the dashboard needs the admin login too, not just the admin page

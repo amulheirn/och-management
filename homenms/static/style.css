@@ -370,11 +370,45 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 .weather .rain { font-size: 12px; color: var(--muted); min-height: 1.4em; }
 .weather .sun { font-size: 13px; margin-top: 14px !important; }
 .weather .source { font-size: 12px; margin-top: 4px !important; }
+/* Today's calendar: a frosted card over the top of the photo, like a kitchen display. A plain panel on a phone. */
+.home .left { position: relative; }
+.calendar { position: absolute; top: 16px; right: 16px; z-index: 3; width: min(400px, calc(100% - 150px)); margin: 0; padding: 12px 18px 14px;
+  background: rgb(18 18 18 / .62); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-color: rgb(255 255 255 / .14);
+  color: #fff; --muted: rgb(255 255 255 / .72); box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+.calendar h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+.events { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.events li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.events .when { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.events .allday .when { font-size: 13px; font-weight: 600; color: var(--muted); }
+.events .on .when { color: #7cc4ff; }
+.events .what { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.events .title { font-weight: 600; }
+.events .more { font-size: 13px; color: var(--muted); }
+.events .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 0 1.5px rgb(255 255 255 / .5); }
+.calendar .note { margin: 0; font-size: 13px; }
+.calendar .note:not(:empty) { margin-top: 8px; }
+.events:empty + .note { margin-top: 0; font-size: 15px; color: #fff; }
 @media (max-width: 900px) {
   .home { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; }
   .frame { order: 2; aspect-ratio: 4 / 3; min-height: 0; }
   .time { font-size: 72px; }
 }
+/* The alarm: something is down. Brief, in the header (floating in full screen), and blinking until it's fixed. */
+.alarm { margin-left: auto; flex: 1 1 0; min-width: 0; max-width: max-content; padding: 7px 18px; border-radius: 999px; background: var(--critical); color: #fff;
+  font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 16px rgb(0 0 0 / .25);
+  animation: alarm 1.2s ease-in-out infinite; }
+.alarm[hidden] { display: none; }
+.alarm .bell { margin-right: 8px; }
+.alarm a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.alarm a:hover, .alarm a:focus-visible { text-decoration-thickness: 3px; }
+@media (max-width: 600px) { .alarm { flex-basis: 100%; max-width: 100%; white-space: normal; border-radius: 16px; } }
+:root:fullscreen .alarm { position: fixed; top: 12px; left: 50%; translate: -50% 0; z-index: 50; max-width: calc(100vw - 24px); }
+@keyframes alarm { 50% { background: #7d1718; box-shadow: 0 0 0 8px rgb(220 60 61 / .35), 0 4px 16px rgb(0 0 0 / .3); } }
+@media (prefers-reduced-motion: reduce) { .alarm { animation: none; } }
+/* Arriving from the alarm: the card it named flashes. */
+.flash { animation: flash .8s ease-in-out 4; }
+@keyframes flash { 50% { box-shadow: 0 0 0 4px var(--critical); } }
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; box-shadow: 0 0 0 4px var(--critical); } }
 /* Full screen, for a tablet on the wall: no header, everything fills the screen. */
 :root:fullscreen .homepage header { display: none; }
 :root:fullscreen .home { max-width: none; height: 100dvh; padding: 16px; }
@@ -416,7 +450,14 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 @media (max-width: 900px) {
   .home .left { display: contents; }
   .power { order: 1; grid-template-columns: minmax(0, 1fr); }
-  .home .side { order: 0; }
+  .calendar { position: static; order: 1; width: auto; padding: 16px 20px; background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none;
+    border-color: var(--line); color: var(--text); --muted: inherit; box-shadow: none; }
+  .calendar h2, .calendar .note, .events .more, .events .allday .when { color: var(--muted, #666); }
+  .events .on .when { color: var(--in); }
+  .events .what { white-space: normal; }
+  .events:empty + .note { color: var(--text); }
+  .home .side { display: contents; }
+  .clock { order: 0; } .weather { order: 2; } .power { order: 3; } .frame { order: 4; }
 }
 #map .ring { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 2 5; }
 #map { outline: none; } #map.keys:focus { outline: 2px solid var(--in); outline-offset: -2px; }

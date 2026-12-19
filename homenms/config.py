@@ -66,6 +66,7 @@ class Config:
     weather: bool = True  # the home page's forecast, looked up online for the site's place
     slideshow_folder: Optional[Path] = None  # photos for the home page, such as a NAS share mounted here
     slideshow_every: int = 3600  # seconds each photo is shown
+    calendars: List[Tuple[str, str]] = field(default_factory=list)  # (name, private iCal link) for the home page's day
     links: List[Dict[str, str]] = field(default_factory=list)  # for the network map: {from, to}, "Device" or "Device:port"
     vpn: List[str] = field(default_factory=list)  # owners or addresses to mark as VPN, besides the well-known ones
 
@@ -203,6 +204,26 @@ def _slideshow(entry: Any, base: Path) -> Tuple[Optional[Path], int]:
     return base / Path(str(entry["folder"]).strip()).expanduser(), every
 
 
+CALENDAR_SCHEMES = ("https://", "http://", "webcal://")
+
+
+def _calendars(entries: Any) -> List[Tuple[str, str]]:
+    """Calendars for the home page, each a name and its private iCal link. Errors never repeat the link: it's a secret."""
+    if not isinstance(entries or [], list):
+        raise ConfigError("calendars must be a list, each with a name and a url")
+    result: List[Tuple[str, str]] = []
+    for entry in entries or []:
+        name, url = str((entry or {}).get("name") or "").strip(), str((entry or {}).get("url") or "").strip()
+        if not name or not url:
+            raise ConfigError("each calendar needs a name and a url (its private iCal link)")
+        if not url.lower().startswith(CALENDAR_SCHEMES) or not url.isprintable() or " " in url:
+            raise ConfigError(f"calendar '{name}': the link should start with https:// or webcal://")
+        if any(n == name for n, _ in result):
+            raise ConfigError(f"the calendar name '{name}' is used twice")
+        result.append((name, url))
+    return result
+
+
 def _location(site: Any) -> Optional[Tuple[float, float]]:
     """The site's latitude and longitude, if both are given."""
     latitude, longitude = site.get("latitude"), site.get("longitude")
@@ -330,6 +351,7 @@ def parse_config(content: str, env: Mapping[str, str], base: Path) -> Config:
         weather=(raw.get("site") or {}).get("weather", True) is not False,
         slideshow_folder=slideshow_folder,
         slideshow_every=slideshow_every,
+        calendars=_calendars(raw.get("calendars")),
         require_login=bool(server.get("require_login", False)),
         log_retention_days=int(raw.get("log_retention_days", 7)),
         log_max_lines=int(raw.get("log_max_lines", 200000)),

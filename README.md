@@ -50,8 +50,8 @@ This software is offered under GPL-3.0-or-later terms.  Use at your own risk - t
 
 ## Pages
 
-- **Home**: the family page, at `/`: a big clock, the weather, a photo from the NAS that changes
-  every hour, and a gauge of the electricity the house is using. See *The Home page* below.
+- **Home**: the family page, at `/`: a big clock, today's calendar, the weather, a photo from the NAS that changes
+  every hour, a gauge of the electricity the house is using, and a blinking alarm when anything is down. See *The Home page* below.
 - **Nerd Zone**: the dashboard, at `/nerd`. Drag a tile by its handle (or focus the handle and use the arrow keys). Tiles can
   also be widened (logs up to four columns), minimised or hidden. The layout is remembered by each
   browser. Access points and switches share
@@ -101,6 +101,29 @@ the last two weeks of readings: the quietest 40% are green and the busiest 20% r
 the house rather than a national average. Until there's a day of readings it guesses (0.5 and 1.5 kW).
 Beside it, where the power is coming from now (sun, battery, grid), and the battery tile's chart of
 where today's energy came from and went. It updates every 30 seconds.
+
+**The alarm**: if any device or website is down, a red pill blinks at the top of the page, such as
+"🚨 OCHswitch is down". Each name is a link to its card in the Nerd Zone (or its row on the Websites
+page), which flashes when you arrive. It goes away by itself once the thing is back. A device that's
+merely switched off (a sleeping printer, the TV) doesn't count, and the blinking stops for anyone
+whose device asks for reduced motion.
+
+**Today's calendar**: the events still to come today, from one or more calendars, such as the
+family's shared Apple calendar and someone's Google one. Whole-day events come first, then each by its
+start time; one that's under way says *Now*, and each drops off when it ends. With more than one
+calendar, a coloured dot and the calendar's name say whose each is. Repeating events, moved or
+cancelled occurrences and time zones are followed. Add calendars on the Admin page under *Home page
+calendars*. Each is read through its private iCal link:
+
+- **Apple (iCloud)**: in the Calendar app, share the calendar and tick *Public Calendar*, then copy
+  the `webcal://` link. (On an iPhone: Calendars › ⓘ beside the calendar › Public Calendar › Share Link.)
+- **Google**: Google Calendar on the web › the calendar's *Settings and sharing* › *Integrate
+  calendar* › *Secret address in iCal format*.
+
+Anyone who has one of these links can read that calendar (but not change it), so treat it like a
+password: it's kept in `.env`, never shown again on the Admin page, and never written to the log. Apple's
+public link is unlisted rather than secret, so if that worries you, keep a separate shared
+calendar just for the family's plans. Each calendar is read at most every 15 minutes; nothing is sent to it.
 
 **Weather** comes from [Open-Meteo](https://open-meteo.com), which is free and needs no account. It
 needs the site's place (latitude and longitude, under Site on the Admin page). The app asks for the
@@ -410,7 +433,7 @@ are counted per real address and the session cookie is marked HTTPS-only. Set
 
 The Admin page always needs the login. The dashboard and logs don't, unless you set
 `server.require_login: true`; do that before changing `server.host` to share it on your LAN.
-The same goes for the Home page's photos: without it, anyone who can open the page can see them. The
+The same goes for the Home page's photos and calendar: without it, anyone who can open the page can see them. The
 app speaks plain HTTP, so on a LAN the password crosses the network unencrypted unless Caddy (above)
 is in front.
 `.env`, `auth.json` and `config.yaml` are git-ignored.

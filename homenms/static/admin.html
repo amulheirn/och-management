@@ -41,6 +41,11 @@
       <p class="muted">A folder on this computer, looked through for JPEG, PNG, GIF and WebP photos (subfolders too) when saved and then every hour.
         For photos on a NAS, mount its shared folder here first: on a Mac, Finder's Go › Connect to Server, then smb:// and the NAS's name; on Linux, see the README.
         Every screen shows the same photo, and each is shown once before any repeats. Leave the folder blank to have no photos.</p></section>
+    <section class="panel pad"><div class="heading"><h2>Home page calendars</h2><button id="add-calendar" class="action main">Add calendar</button></div>
+      <p class="muted">Today's events from these are listed on the Home page. Each is read from its private iCal link: for Apple, in the Calendar app share the calendar
+        and tick Public Calendar, then copy its webcal:// link; for Google, the calendar's Settings › Integrate calendar › Secret address in iCal format.
+        Anyone who has a link can read that calendar, so the links are kept in .env and never shown again. Calendars are read every 15 minutes.</p>
+      <div id="calendars" class="tablewrap"></div></section>
     <section class="panel pad"><div class="heading"><h2>Devices</h2><button id="add-device" class="action main">Add device</button></div><div id="devices" class="tablewrap"></div></section>
     <section class="panel pad"><div class="heading"><h2>Websites</h2><button id="add-website" class="action main">Add website</button></div>
       <p class="muted">Checked from here, shown on the Websites page.</p><div id="websites" class="tablewrap"></div></section>
@@ -90,6 +95,19 @@
     <div class="buttons"><button type="button" id="add-log" class="action">Add log</button></div>
     <p id="device-message" class="message" role="alert"></p>
     <div class="buttons"><button type="submit" class="action main">Save</button><button type="button" id="test" class="action">Test now</button></div>
+  </form>
+</dialog>
+
+<dialog id="calendar-dialog" class="form" aria-labelledby="calendar-title">
+  <div class="bar"><h2 id="calendar-title"></h2><button class="close" aria-label="Close">✕</button></div>
+  <form id="calendar-form" class="body">
+    <div class="fields">
+      <label>Name <input name="name" required maxlength="60" placeholder="Family"></label>
+      <label>Private iCal link <input name="url" type="password" maxlength="2000" placeholder="webcal://… or https://…" spellcheck="false" autocomplete="off"></label>
+    </div>
+    <p class="muted">The name shows beside its events when there's more than one calendar.</p>
+    <p id="calendar-message" class="message" role="alert"></p>
+    <div class="buttons"><button type="submit" class="action main">Save</button></div>
   </form>
 </dialog>
 

@@ -33,6 +33,10 @@ function render(data) {
   $("websites").replaceChildren(data.websites.length ? table(["Name", "Address", "Checks", ""], data.websites.map(w =>
     [w.name, w.url, [w.expect && `must answer ${w.expect}`, `every ${w.poll_interval || 60}s`].filter(Boolean).join(", "),
       buttons(w.name, () => editWebsite(w), "/api/admin/websites")])) : el("p", { className: "muted" }, "None yet."));
+  const since = t => t ? `, read at ${new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+  $("calendars").replaceChildren(data.calendars.length ? table(["Name", "From", "State", ""], data.calendars.map(c =>
+    [c.name, c.kind || "–", c.error ? `✕ ${c.error}` : c.events != null ? `✓ ${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"}${since(c.fetched)}` : "Not read yet",
+      buttons(c.name, () => editCalendar(c), "/api/admin/calendars")])) : el("p", { className: "muted" }, "None yet."));
   $("credentials").replaceChildren(config.credentials.length ? table(["Name", "Type", "User", "Used by", ""], config.credentials.map(c =>
     [c.name, c.version === "web" ? "Web password" : `SNMP v${c.version}`, c.username || "–", c.used_by.join(", ") || "–", buttons(c.name, () => editCredential(c), "/api/admin/credentials")])) : el("p", { className: "muted" }, "None yet."));
 }
@@ -193,6 +197,32 @@ $("test").addEventListener("click", async () => {
   } catch (error) { say("device-message", error.message); } finally { $("test").disabled = false; }
 });
 
+// --- calendars ---
+const cal = $("calendar-form");
+function editCalendar(c) {
+  editing = c ?? null;
+  cal.reset();
+  say("calendar-message", "");
+  $("calendar-title").textContent = c ? `Edit ${c.name}` : "Add calendar";
+  cal.elements.name.value = c?.name ?? "";
+  cal.elements.url.required = !c;
+  cal.elements.url.placeholder = c ? "Unchanged" : "webcal://… or https://…";
+  $("calendar-dialog").showModal();
+}
+cal.addEventListener("submit", async event => {
+  event.preventDefault();
+  const data = { original: editing?.name, name: cal.elements.name.value.trim(), url: cal.elements.url.value.trim() };
+  const button = cal.querySelector("[type=submit]");
+  button.disabled = true;
+  say("calendar-message", "Reading the calendar…", "warn");
+  try {
+    render(await call(editing ? "PUT" : "POST", "/api/admin/calendars", data));
+    $("calendar-dialog").close();
+    const saved = config.calendars.find(c => c.name === data.name);
+    say("message", saved?.error ? `Saved ${data.name}, but it can't be read: ${saved.error}.` : `Saved ${data.name}: its events are on the Home page.`, saved?.error ? "" : "ok");
+  } catch (error) { say("calendar-message", error.message); } finally { button.disabled = false; }
+});
+
 // --- websites ---
 const web = $("website-form");
 function editWebsite(w) {
@@ -305,6 +335,7 @@ $("remove-logo").addEventListener("click", () => { if (confirm("Remove the logo?
 $("add-device").addEventListener("click", () => editDevice());
 $("add-credential").addEventListener("click", () => editCredential());
 $("add-website").addEventListener("click", () => editWebsite());
+$("add-calendar").addEventListener("click", () => editCalendar());
 $("logout").addEventListener("click", async () => { await send("DELETE", "/api/session"); location.href = "/login"; });
 wireDialogs();
 call("GET", "/api/admin/config").then(async data => {

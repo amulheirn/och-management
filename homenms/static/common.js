@@ -11,6 +11,20 @@ function el(tag, props = {}, ...children) {
   node.append(...children.filter(c => c != null));
   return node;
 }
+// Bring a card into view and flash it, as when arriving from the Home page's alarm.
+function flashCard(node) {
+  node.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  node.classList.remove("flash");
+  void node.offsetWidth;  // so the animation starts again
+  node.classList.add("flash");
+  setTimeout(() => node.classList.remove("flash"), 4000);
+}
+// The name in the address's #device= or #site=, once: the address is tidied straight after.
+function wantedCard(key) {
+  const name = new URLSearchParams(location.hash.slice(1)).get(key);
+  if (name) history.replaceState(null, "", location.pathname + location.search);
+  return name;
+}
 function svg(tag, attrs = {}, text) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
