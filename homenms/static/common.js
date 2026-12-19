@@ -141,7 +141,7 @@ function lineChart(series, { unit, height, since, now, bucket, label, range }) {
       root.append(svg("line", { class: "gridline", x1: left, x2: width - right, y1: y(tick), y2: y(tick) }),
         svg("text", { x: left - 8, y: y(tick) + 4, "text-anchor": "end" }, format(tick, unit)));
     }
-    const long = end - start > 86400;
+    const long = end - start > 20 * 3600;  // a day's graph starts and ends at the same time of day: give the dates
     root.append(svg("text", { x: left, y: height - 4 }, clock(start, long)),
       svg("text", { x: width - right, y: height - 4, "text-anchor": "end" }, clock(end, long)));
     for (const s of lines) {

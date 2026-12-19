@@ -461,12 +461,20 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 .power { margin: 0; padding: 16px 20px; display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); gap: 28px; align-items: start; }
 .power h2 { font-size: 15px; margin-bottom: 6px; }
 .power .meter { text-align: center; }
-#gauge { display: block; width: 100%; max-width: 210px; margin: 0 auto; overflow: visible; }
-#gauge .zone { fill: none; stroke-width: 20; }
-#gauge .tick { fill: var(--muted); font-size: 11px; }
-#gauge .hand { fill: var(--text); }
+/* An old ammeter: brass and Bakelite, a cream face, a needle hanging from a pivot. A real object, so it keeps its
+   colours in the dark theme, a little dimmer. */
+#gauge { display: block; width: 100%; max-width: 200px; margin: 4px auto 0; filter: drop-shadow(0 2px 3px #0004); }
+[data-theme="dark"] #gauge { filter: brightness(.86) drop-shadow(0 2px 3px #0008); }
+#gauge .am-ink { stroke: #1d1a14; fill: none; }
+#gauge .am-line { stroke-width: .9; }
+#gauge .am-paint { fill: none; stroke-width: 3.5; opacity: .85; }
+#gauge .am-number { fill: #1d1a14; font: 11px Georgia, "Times New Roman", "DejaVu Serif", serif; }
+#gauge .am-label { fill: #1d1a14; font: 600 14px Georgia, "Times New Roman", "DejaVu Serif", serif; letter-spacing: 2px; }
+#gauge .am-maker { fill: #4a4338; font: 6.5px Georgia, "Times New Roman", "DejaVu Serif", serif; letter-spacing: 1.2px; }
+#gauge .am-needle { fill: #111; }
+#gauge .am-glass { pointer-events: none; }
 #needle { transition: transform 1.4s cubic-bezier(.34, 1.56, .64, 1); }
-#needle.idle { opacity: .25; }
+#needle.idle { opacity: .3; }
 @media (prefers-reduced-motion: reduce) { #needle { transition: none; } }
 .power .words { margin: 6px 0 0; }
 .power .kw { display: block; font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -501,7 +509,8 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 .layout-tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 /* Only the Temperature tile opens anything (its history); the others don't look as if they would. */
 .now-tile:not(.opens) { cursor: default; } .now-tile:not(.opens):hover { border-color: var(--line); }
-.now-tile .more { margin: 8px 0 0; font-size: 12px; color: var(--in); font-weight: 600; }
+.now-tile h3 { display: flex; justify-content: space-between; gap: 8px; }
+.now-tile .more { font-size: 12px; color: var(--in); font-weight: 600; }
 dialog.popup { width: min(860px, calc(100vw - 24px)); border-radius: 12px; max-height: calc(100dvh - 40px); }
 #temperature-note { margin: 0; font-size: 13px; }
 .server .about .heading { margin-bottom: 4px; }
@@ -511,7 +520,14 @@ dialog.popup { width: min(860px, calc(100vw - 24px)); border-radius: 12px; max-h
 .warn-text { color: var(--critical); font-weight: 600; }
 .server-alerts { margin: 10px 0 0; padding: 0; list-style: none; color: var(--critical); font-weight: 600; }
 .server-alerts[hidden] { display: none; }
-.server-now { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+/* The computer's name and the temperature side by side; on a phone, one above the other. */
+.server-top { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
+.server-top > * { margin: 0; }
+.server-top .about { flex: 1 1 420px; min-width: 0; }
+#now { flex: 0 1 300px; display: flex; } #now:empty { display: none; } #now > * { flex: 1; }
+@media (max-width: 760px) { #now { flex-basis: 100%; } }
+.server .tile .legend b { color: var(--text); font-weight: 600; }
+.server .tile .legend b.warn-text { color: var(--critical); }
 .now-tile h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .now-tile .big { font-size: 28px; font-weight: 650; line-height: 1.2; margin-bottom: 8px; }
 .now-tile .flag { font-size: 13px; font-weight: 600; color: var(--critical); }

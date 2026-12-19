@@ -15,13 +15,15 @@
   <nav><a href="/">Home</a><a href="/nerd">Nerd Zone</a><a href="/network">Network</a><a href="/websites">Websites</a><a href="/traffic">Traffic</a><a href="/server" aria-current=page>Server</a><a href="/admin">Admin</a></nav>
 </header>
 <main id="content" class="server" hidden>
-  <section class="panel pad about" aria-labelledby="server-name">
-    <div class="heading"><span id="server-logo"></span><h2 id="server-name"></h2><span id="server-state" class="muted"></span>
-      <a class="muted" href="/admin#system-section">Change limits</a></div>
-    <p id="about" class="muted"></p>
-    <ul id="alerts" class="server-alerts" role="alert"></ul>
-  </section>
-  <div id="now" class="grid server-now"></div>
+  <div class="server-top">
+    <section class="panel pad about" aria-labelledby="server-name">
+      <div class="heading"><span id="server-logo"></span><h2 id="server-name"></h2><span id="server-state" class="muted"></span>
+        <a class="muted" href="/admin#system-section">Change limits</a></div>
+      <p id="about" class="muted"></p>
+      <ul id="alerts" class="server-alerts" role="alert"></ul>
+    </section>
+    <div id="now"></div>
+  </div>
   <section aria-labelledby="history-title">
     <div class="heading"><h2 id="history-title">History</h2>
       <div id="ranges" class="segmented" role="group" aria-label="Time range"></div>

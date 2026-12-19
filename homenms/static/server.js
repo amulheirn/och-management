@@ -1,8 +1,9 @@
 "use strict";
-// The computer this app runs on: its readings now, against their limits, their history, and its log.
-const RANGES = [[1, "1 hour"], [6, "6 hours"], [24, "24 hours"], [168, "7 days"], [720, "30 days"]];
+// The computer this app runs on: its history over the last day or week (the main thing), with what it reads now in
+// the graphs' keys; the temperature, which opens its own history; and its log.
+const RANGES = [[24, "24 hours"], [168, "7 days"]];
 const COLORS = ["var(--if0)", "var(--if1)", "var(--if2)", "var(--if6)", "var(--if4)", "var(--if3)"];
-let hours = 6, info = null, drawn = "", logSources = [];
+let hours = 24, info = null, drawn = "", logSources = [];
 
 const bytes = n => format(n, "B");
 const metric = key => info.state.metrics.find(m => m.key === key);
@@ -22,19 +23,14 @@ function tile(title, value, over, ...rest) {
     el("div", { className: "big" }, value, over ? el("span", { className: "flag" }, " over its limit") : null), ...rest.filter(Boolean));
 }
 
+// The temperature, beside the computer's name: a bar against its limit, and its history in a popup.
 function showNow() {
-  const cards = [], d = info.details, cpu = metric("cpu"), memory = metric("memory"), temperature = metric("temperature");
-  if (cpu) cards.push(tile("CPU", `${Math.round(cpu.value)}%`, cpu.warn, usage(cpu.value, limitOf("cpu"), "CPU in use"),
-    el("p", { className: "muted" }, [d.load?.length ? `Load ${d.load.map(n => n.toFixed(2)).join(" · ")} (${d.cores} cores)` : null, limitText("cpu")].filter(Boolean).join(" · "))));
-  else if (d.load?.length) cards.push(tile("Load", d.load[0].toFixed(2), false, el("p", { className: "muted" }, `${d.cores} cores · CPU is measured on Linux only`)));
-  if (memory) cards.push(tile("Memory", `${Math.round(memory.value)}%`, memory.warn, usage(memory.value, limitOf("memory"), "Memory in use"),
-    el("p", { className: "muted" }, [d.memory && `${bytes(d.memory.used)} of ${bytes(d.memory.total)}`,
-      d.swap && `swap ${bytes(d.swap.used)} of ${bytes(d.swap.total)}`, limitText("memory")].filter(Boolean).join(" · "))));
+  const temperature = metric("temperature"), cards = [];
   if (temperature) {
     const t = tile("Temperature", `${Math.round(temperature.value)} °C`, temperature.warn,
       usage(temperature.value, limitOf("temperature"), "Temperature, out of 100 °C"),
-      el("p", { className: "muted" }, limitText("temperature", "°C") + (temperature.value >= 80 ? " · a Raspberry Pi slows itself down from 80 °C" : "")),
-      el("p", { className: "more" }, "Show its history ›"));
+      el("p", { className: "muted" }, limitText("temperature", "°C") + (temperature.value >= 80 ? " · a Raspberry Pi slows itself down from 80 °C" : "")));
+    t.querySelector("h3").append(el("span", { className: "more" }, "History ›"));
     // The whole tile opens the popup, by mouse or keyboard.
     Object.assign(t, { tabIndex: 0, title: "Show the temperature over time", onclick: openTemperature,
       onkeydown: event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openTemperature(); } } });
@@ -44,19 +40,6 @@ function showNow() {
     t.dataset.key = "temperature";
     cards.push(t);
   }
-  const ifaces = info.state.interfaces;
-  if (ifaces.length) cards.push(tile("Network", ifaces.length === 1 ? (ifaces[0].in == null ? "…" : `↓ ${format(ifaces[0].in, "bps")}`) : `${ifaces.length} connections`, false,
-    el("ul", { className: "plain" }, ...ifaces.map(i => el("li", {}, el("b", {}, i.name), ` ${i.state === "up" ? "" : `(${i.state}) `}`,
-      i.in == null ? "measuring…" : `↓ ${format(i.in, "bps")} · ↑ ${format(i.out, "bps")}`, i.speed ? el("span", { className: "muted" }, ` · ${format(i.speed, "bps")} link`) : null))),
-    el("p", { className: "muted" }, limitOf("traffic") == null ? "No limit set" : `Limit ${limitOf("traffic")} Mbit/s each way`)));
-  if (d.disks?.length) cards.push(tile("Disks", d.disks.length === 1 && d.disks[0].percent != null ? `${Math.round(d.disks[0].percent)}% full` : `${d.disks.length} disks`,
-    d.disks.some(x => x.over),
-    el("div", { className: "meters" }, ...d.disks.map(x => el("div", {},
-      el("div", { className: "row" }, el("span", { title: x.where }, x.where, x.network ? el("span", { className: "muted" }, " (share)") : null),
-        el("b", {}, x.error ? `⚠ ${x.error}` : `${Math.round(x.percent)}%`)),
-      x.error ? null : usage(x.percent, limitOf("disk"), `${x.where} full`),
-      x.error ? null : el("div", { className: "muted small" }, `${bytes(x.used)} used of ${bytes(x.used + x.free)}`)))),
-    el("p", { className: "muted" }, limitText("disk"))));
   const focused = document.activeElement?.dataset?.key;  // redrawn every 10 seconds: keep the keyboard's place
   $("now").replaceChildren(...cards);
   if (focused) $("now").querySelector(`[data-key="${focused}"]`)?.focus();
@@ -112,16 +95,40 @@ function limitLine(data, value, unit, name = "Limit") {
 // shared by all is just "Limit"; different ones are named after whose they are.
 function percentGraph(s, keys) {
   const disks = s.metrics.filter(m => m.group === "storage");
+  const share = where => (info.details.disks || []).some(x => x.where === where && x.network);
   const series = [["cpu", "CPU"], ["memory", "Memory"], ["swap", "Swap"]].map(([key, label], n) => ({ key, label, color: COLORS[n] }))
     .filter(x => keys.has(x.key))
-    .concat(disks.map((m, i) => ({ key: m.key, label: `Disk ${m.label}`, color: COLORS[(3 + i) % COLORS.length] })));
+    .concat(disks.map((m, i) => ({ key: m.key, label: `${share(m.label) ? "Share" : "Disk"} ${m.label}`, color: COLORS[(3 + i) % COLORS.length] })));
   const kinds = [["cpu", "CPU", "CPU"], ["memory", "memory", "memory"], ["disk", "disk", "disks"]]
     .filter(([kind]) => kind === "disk" ? disks.length : keys.has(kind));
   const byValue = new Map();
   for (const [kind, word] of kinds) if (limitOf(kind) != null) byValue.set(limitOf(kind), [...(byValue.get(limitOf(kind)) || []), word]);
   const limits = [...byValue].map(([value, words]) => ({ value,
     name: byValue.size === 1 && words.length === kinds.length ? "Limit" : `${capital(list(words))} limit` }));
-  return { id: "percent", title: capital(list(kinds.map(k => k[2]))), unit: "%", series, limits };
+  // A share that has stopped answering has no reading to draw.
+  const notes = (info.details.disks || []).filter(x => x.error).map(x => `⚠ ${x.where}: ${x.error}.`);
+  return { id: "percent", title: capital(list(kinds.map(k => k[2]))), unit: "%", series, limits, notes };
+}
+// What a reading's key says on hover: the sizes behind a percentage, the load behind the CPU.
+function detailOf(key) {
+  const d = info.details;
+  if (key === "cpu") return d.load?.length ? `Load ${d.load.map(n => n.toFixed(2)).join(" · ")} (${d.cores} cores)` : "";
+  if (key === "memory" || key === "swap") return d[key] ? `${bytes(d[key].used)} of ${bytes(d[key].total)} in use` : "";
+  if (key.startsWith("storage.")) {
+    const x = (d.disks || []).find(x => `storage.${x.where}` === key);
+    return x?.used != null ? `${bytes(x.used)} used of ${bytes(x.total)}${x.network ? " · a network share" : ""}` : "";
+  }
+  const i = key.startsWith("if.") && info.state.interfaces.find(i => key === `if.${i.name}.in` || key === `if.${i.name}.out`);
+  return i?.speed ? `${format(i.speed, "bps")} link` : "";
+}
+// The graph's key, with each reading as it is now: redrawn every 10 seconds, the graph itself every minute.
+function showKey(t) {
+  t.key.replaceChildren(...t.series.map(x => {
+    const m = x.key && metric(x.key);
+    return el("span", { title: x.key ? detailOf(x.key) : "" },
+      el("span", { className: `key${x.dashed ? " dashed" : ""}`, style: x.dashed ? { color: x.color } : { background: x.color } }), x.label,
+      m ? el("b", { className: m.warn ? "warn-text" : "" }, ` ${m.unit === "%" ? `${Math.round(m.value)}%` : format(m.value, m.unit)}${m.warn ? " ⚠" : ""}`) : null);
+  }));
 }
 async function showGraphs() {
   const s = info.state, keys = new Set(s.metrics.map(m => m.key));
@@ -132,7 +139,7 @@ async function showGraphs() {
     series: s.interfaces.flatMap((i, n) => [
       { key: `if.${i.name}.in`, label: `${i.name} ↓ in`, color: COLORS[n % COLORS.length], name: i.name },
       { key: `if.${i.name}.out`, label: `${i.name} ↑ out`, color: COLORS[n % COLORS.length], dashed: true, name: i.name }]),
-    limits: [{ value: limitOf("traffic") == null ? null : limitOf("traffic") * 1e6 }] });
+    limits: [{ value: limitOf("traffic") == null ? null : limitOf("traffic") * 1e6 }], notes: [] });
   removeTiles("graph/", graphs.map(g => `graph/${g.id}`));
   const data = await api("/api/history", { device: info.name, metric: graphs.flatMap(g => g.series.map(x => x.key)), hours });
   graphs.forEach((g, rank) => {
@@ -148,12 +155,17 @@ async function showGraphs() {
     const peak = Math.max(0, ...series.flatMap(x => x.points.map(p => p[1])));
     const traffic = g.network ? g.limits[0].value : null, offTop = traffic != null && peak < traffic / 2;
     if (!offTop) series.push(...g.limits.flatMap(l => limitLine(data, l.value, g.unit, l.name)));
-    const notes = [idle.length && `Nothing through ${idle.join(" or ")} in this time.`,
+    const state = name => s.interfaces.find(i => i.name === name)?.state;
+    const notes = [...g.notes,
+      idle.length && `Nothing through ${list(idle.map(name => state(name) && state(name) !== "up" ? `${name} (${state(name)})` : name))} in this time.`,
       offTop && `Nothing came near the limit (${format(traffic, g.unit)} each way).`].filter(Boolean);
-    const tile = getTile(`graph/${g.id}`, rank, { width: 2, most: 4 });
-    tile.title.replaceChildren(el("div", {}, el("div", { className: "name", style: { cursor: "default" } }, g.title)));
-    tile.body.replaceChildren(...[legend(series)].filter(Boolean),
-      lineChart(series, { ...data, unit: g.unit, height: 190, label: `${g.title}, last ${RANGES.find(r => r[0] === hours)[1]}` }),
+    const t = getTile(`graph/${g.id}`, rank, { width: 2, most: 4 });
+    t.series = series;
+    t.key = el("div", { className: "legend" });
+    showKey(t);
+    t.title.replaceChildren(el("div", {}, el("div", { className: "name", style: { cursor: "default" } }, g.title)));
+    t.body.replaceChildren(t.key,
+      lineChart(series, { ...data, unit: g.unit, height: 240, label: `${g.title}, last ${RANGES.find(r => r[0] === hours)[1]}` }),
       ...(notes.length ? [el("p", { className: "muted small" }, notes.join(" "))] : []));
   });
 }
@@ -184,6 +196,7 @@ async function refresh() {
     $("content").hidden = false;
     showAbout();
     showNow();
+    for (const t of tiles.values()) if (t.key) showKey(t);  // the readings now, in the graphs' keys
     // Drawn again each minute, or as soon as there's a new kind of reading (the CPU needs two to measure).
     const kinds = JSON.stringify(info.state.metrics.map(m => m.key).sort());
     if (kinds !== drawn) { drawn = kinds; showRanges(); await showGraphs(); }

@@ -99,11 +99,13 @@ and the next few hours and days, a line of advice when it's worth giving one (a 
 Everything else is in the **Nerd Zone**. On a tablet, **Full screen** hides the menus; tap the clock
 or use the browser's own gesture to leave it.
 
-**Electricity**, if there's a home battery (Sigenergy): a dial, like a car's speedometer, for the
-power the house is using now, with a face and a word for the children: green is less than usual,
-amber about usual, red more than usual ("Switch off what you're not using"). Usual is learned from
-the last two weeks of readings: the quietest 40% are green and the busiest 20% red, so the dial suits
-the house rather than a national average. Until there's a day of readings it guesses (0.5 and 1.5 kW).
+**Electricity**, if there's a home battery (Sigenergy): an old ammeter, brass and Bakelite with a
+needle hanging from its pivot, for the power the house is using now in kilowatts, with a face and a
+word for the children: the green stretch of its scale is less than usual, amber about usual, red more
+than usual ("Switch off what you're not using"). Usual is learned from the last two weeks of
+readings: the quietest 40% are green and the busiest 20% red, so the dial suits the house rather than
+a national average. Each stretch takes a third of the scale, so the kilowatts aren't evenly spaced,
+as on many an old meter. Until there's a day of readings it guesses (0.5 and 1.5 kW).
 Under the dial, where the power is coming from now (sun, battery, grid); it updates every 30 seconds.
 Beside it, a chart of where the electricity came from and where it went. It shows **yesterday** by
 default: a whole day, the same all day, and matching the Sigenergy app's figures for that day. **Today
@@ -474,13 +476,15 @@ links:
 
 `/server` watches the computer the app runs on, every 30 seconds: how busy the CPU is (with the load
 average), memory and swap in use, the temperature, traffic on each network card, and how full each disk
-is, network shares included. A share that stops answering (the NAS asleep, say) is marked *not
+is, network shares included. The page is mostly its history, over the last 24 hours or 7 days, with
+each reading as it is now beside its name in the graph's key (point at one for the sizes behind it).
+The temperature has a tile of its own at the top. A share that stops answering (the NAS asleep, say) is marked *not
 answering* rather than holding the page up, and isn't asked again until it answers. On a Raspberry Pi
 the page shows the raspberry, and the model, system and uptime. The graphs keep 30 days, like the rest.
 CPU, memory, swap and each disk share one graph, in percent; all the network cards share another, a
 colour each, with what they send dashed. The graphs are tiles, as on the Nerd Zone: drag one by its
 handle, make it narrower or wider, minimise or hide it, and the layout is remembered by each browser
-(*Reset layout* puts it back). Click the Temperature tile at the top for the temperature over time.
+(*Reset layout* puts it back). Click the Temperature tile for the temperature over time.
 
 Below them is the **system log** (`journalctl`), as on the Nerd Zone's log tiles: search it, pick the
 levels to show, and it follows new lines as they come. Without systemd (on a Mac, say) it shows this

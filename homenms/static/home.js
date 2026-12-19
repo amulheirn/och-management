@@ -282,37 +282,93 @@ if (document.fullscreenEnabled) {
   $("time").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); });
 }
 
-// --- power: a gauge the children can read, and today's energy ---
-// Thirds of the dial: lower than usual, usual, more than usual. "Usual" is learned from this house's own readings.
-const DIAL = { cx: 120, cy: 118, r: 96 };
+// --- power: an old ammeter the children can read, and today's energy ---
+// Thirds of the scale: lower than usual, usual, more than usual. "Usual" is learned from this house's own readings,
+// so the kilowatts aren't evenly spaced, as on many an old meter: each third covers its own stretch of them.
 const ZONES = [
-  { color: "var(--good)", words: "Less than usual. Well done!", face: "😊" },
-  { color: "var(--warning)", words: "About usual. Is anything on that nobody's using? 💡", face: "🙂" },
-  { color: "var(--critical)", words: "Lots on! Switch off what you're not using 🔌", face: "😮" },
+  { paint: "#4f8a3c", words: "Less than usual. Well done!", face: "😊" },
+  { paint: "#d19a1e", words: "About usual. Is anything on that nobody's using? 💡", face: "🙂" },
+  { paint: "#b23a2a", words: "Lots on! Switch off what you're not using 🔌", face: "😮" },
 ];
+// The face's centre; the needle's pivot, near the top; the scale's radius around the pivot; how far the needle swings each way.
+const METER = { cx: 120, cy: 120, px: 120, py: 80, r: 88, sweep: 50 };
 const kw = watts => `${(watts / 1000).toFixed(watts < 10000 ? 1 : 0)} kW`;
-const point = (t, r) => [DIAL.cx + r * Math.cos(Math.PI - t * Math.PI), DIAL.cy - r * Math.sin(Math.PI - t * Math.PI)];
-function where(watts, scale) {  // 0 (left) to 1 (right), each zone a third of the dial
+function where(watts, scale) {  // 0 (left) to 1 (right), each zone a third of the scale
   if (watts <= scale.low) return Math.max(0, watts / scale.low) / 3;
   if (watts <= scale.high) return 1 / 3 + (watts - scale.low) / (scale.high - scale.low) / 3;
   return 2 / 3 + Math.min(1, (watts - scale.high) / (scale.top - scale.high)) / 3;
 }
+const swing = t => (t - 0.5) * 2 * METER.sweep;  // degrees from straight down: left of it is negative
+function onScale(degrees, r) {
+  const a = degrees * Math.PI / 180;
+  return [METER.px + r * Math.sin(a), METER.py + r * Math.cos(a)];
+}
+// svg() takes text, not children: this one takes children.
+const part = (tag, attrs, ...children) => { const n = svg(tag, attrs); n.append(...children); return n; };
+const shade = (id, kind, attrs, stops) => part(kind, { id, ...attrs },
+  ...stops.map(([offset, color, opacity = 1]) => svg("stop", { offset, "stop-color": color, "stop-opacity": opacity })));
 let dialScale = null;
 function drawDial(scale) {
-  const gauge = $("gauge"), { cx, cy, r } = DIAL;
-  const arc = (t0, t1) => { const [x0, y0] = point(t0, r), [x1, y1] = point(t1, r); return `M${x0},${y0}A${r},${r} 0 0 1 ${x1},${y1}`; };
-  const label = (t, text, anchor) => { const [x, y] = point(t, r + 16); return svg("text", { x, y: y + 4, "text-anchor": anchor, class: "tick" }, text); };
-  const needle = svg("g", { id: "needle" });  // svg() takes text, not children
-  needle.append(svg("path", { d: `M${cx - 5},${cy} L${cx},${cy - r + 14} L${cx + 5},${cy} Z`, class: "hand" }),
-    svg("circle", { cx, cy, r: 9, class: "hand" }));
-  needle.style.transformOrigin = `${cx}px ${cy}px`;
-  needle.style.transform = "rotate(-90deg)";
-  gauge.replaceChildren(
-    ...ZONES.map((z, i) => svg("path", { d: arc(i / 3 + .006, (i + 1) / 3 - .006), stroke: z.color, class: "zone" })),
-    label(1 / 3, kw(scale.low), "end"), label(2 / 3, kw(scale.high), "start"),
-    svg("text", { x: cx - r, y: cy + 18, "text-anchor": "middle", class: "tick" }, "0"),
-    svg("text", { x: cx + r, y: cy + 18, "text-anchor": "middle", class: "tick" }, kw(scale.top)),
-    needle);
+  const gauge = $("gauge"), { cx, cy, px, py, r } = METER;
+  gauge.setAttribute("viewBox", "0 0 240 240");
+  const defs = part("defs", {},
+    shade("am-bakelite", "linearGradient", { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, "#3a3633"], [0.5, "#161412"], [1, "#050505"]]),
+    shade("am-brass", "linearGradient", { x1: 0, y1: 0, x2: 1, y2: 1 },
+      [[0, "#f1d48a"], [0.22, "#b8913f"], [0.45, "#e8c776"], [0.7, "#8c6a26"], [1, "#d6b264"]]),
+    shade("am-face", "radialGradient", { cx: 0.46, cy: 0.42, r: 0.62 }, [[0, "#fbf5e3"], [0.7, "#efe5c8"], [1, "#d8c9a0"]]),
+    shade("am-boss", "radialGradient", { cx: 0.38, cy: 0.32, r: 0.7 }, [[0, "#4a4744"], [0.55, "#151311"], [1, "#000"]]),
+    shade("am-glass", "linearGradient", { x1: 0, y1: 0, x2: 0.75, y2: 0.75 }, [[0, "#fff", 0.32], [0.42, "#fff", 0.08], [0.43, "#fff", 0]]));
+  const arc = (r, d0, d1) => { const [x0, y0] = onScale(d0, r), [x1, y1] = onScale(d1, r); return `M${x0},${y0}A${r},${r} 0 0 0 ${x1},${y1}`; };
+  const tick = (degrees, from, to, width) => { const [x0, y0] = onScale(degrees, from), [x1, y1] = onScale(degrees, to);
+    return svg("line", { x1: x0, y1: y0, x2: x1, y2: y1, "stroke-width": width, class: "am-ink" }); };
+  // Kilowatts marked along the scale: a round step that gives at most six numbers, finer ticks between.
+  const top = scale.top / 1000, at = v => swing(where(v * 1000, scale));
+  const step = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50].find(n => top / n <= 6) ?? 100;
+  const minor = step / ([0.2, 2, 20].includes(step) ? 4 : 5);
+  const majors = [];
+  for (let v = 0; v <= top + 1e-9; v += step) majors.push(+v.toFixed(3));
+  if (majors[majors.length - 1] < top - 1e-9) majors.push(top);
+  const ticks = [];
+  let last = -Infinity;
+  for (let v = 0; v <= top + 1e-9; v += minor) {  // where the scale is squeezed, fewer of them
+    const d = at(+v.toFixed(3));
+    if (majors.some(m => Math.abs(m - v) < 1e-6) || d - last < 1.6) continue;
+    ticks.push(tick(d, r, r + 7, 0.7));
+    last = d;
+  }
+  const numbers = [];  // spaced so they don't touch: the top one always shown
+  for (const v of majors) {
+    if (numbers.length && at(v) - at(numbers[numbers.length - 1]) < 9) { if (v !== top) continue; numbers.pop(); }
+    numbers.push(v);
+  }
+  const needle = part("g", { id: "needle" },
+    svg("path", { d: `M${px - 1.8},${py} L${px - 0.45},${py + r + 5} L${px + 0.45},${py + r + 5} L${px + 1.8},${py} Z`, class: "am-needle" }),
+    svg("path", { d: `M${px - 3},${py} L${px},${py - 11} L${px + 3},${py} Z`, class: "am-needle" }));
+  needle.style.transformOrigin = `${px}px ${py}px`;
+  needle.style.transform = `rotate(${METER.sweep}deg)`;  // resting on nought, until there's a reading
+  const screw = (x, y, turn) => part("g", { transform: `translate(${x} ${y}) rotate(${turn})` },
+    svg("circle", { r: 4.6, fill: "url(#am-brass)", stroke: "#6b5220", "stroke-width": 0.6 }),
+    svg("line", { x1: -3.4, y1: 0, x2: 3.4, y2: 0, stroke: "#4a3812", "stroke-width": 1 }));
+  const site = $("site")?.textContent.trim();
+  gauge.replaceChildren(defs,
+    svg("circle", { cx, cy, r: 119, fill: "url(#am-bakelite)" }),
+    svg("circle", { cx, cy, r: 110, fill: "url(#am-brass)" }),
+    svg("circle", { cx, cy, r: 101.5, fill: "#5a4418" }),
+    svg("circle", { cx, cy, r: 100, fill: "url(#am-face)" }),
+    svg("circle", { cx, cy, r: 99, fill: "none", stroke: "#000", "stroke-opacity": 0.18, "stroke-width": 3 }),
+    // The three stretches, painted under the scale.
+    ...ZONES.map((z, i) => svg("path", { d: arc(r - 5, swing(i / 3) + 0.6, swing((i + 1) / 3) - 0.6), stroke: z.paint, class: "am-paint" })),
+    svg("path", { d: arc(r, -METER.sweep, METER.sweep), class: "am-ink am-line" }),
+    svg("path", { d: arc(r + 7, -METER.sweep, METER.sweep), class: "am-ink am-line" }),
+    ...ticks, ...majors.map(v => tick(at(v), r, r + 12, 1.2)),
+    ...numbers.map(v => { const [x, y] = onScale(at(v), r + 21); return svg("text", { x, y: y + 4, "text-anchor": "middle", class: "am-number" }, String(v)); }),
+    svg("text", { x: cx, y: 52, "text-anchor": "middle", class: "am-label" }, "KILOWATT"),  // above the pivot, clear of the needle
+    ...(site ? [svg("text", { x: cx, y: 207, "text-anchor": "middle", class: "am-maker" }, site.toUpperCase())] : []),
+    screw(82, 68, 35), screw(158, 68, -20),
+    needle,
+    svg("circle", { cx: px, cy: py, r: 13, fill: "url(#am-boss)" }),
+    svg("circle", { cx: px, cy: py, r: 3, fill: "url(#am-brass)" }),
+    svg("circle", { cx, cy, r: 99, fill: "url(#am-glass)", class: "am-glass" }));
   dialScale = JSON.stringify(scale);
 }
 
@@ -340,7 +396,7 @@ function showPower(p) {
   }
   const t = where(p.home, p.scale), zone = ZONES[Math.min(2, Math.floor(t * 3))];
   needle.classList.remove("idle");
-  needle.style.transform = `rotate(${-90 + t * 180}deg)`;
+  needle.style.transform = `rotate(${-swing(t)}deg)`;  // turned left of straight down is clockwise
   // The dial shows how much; the number is still there for screen readers and on hover.
   $("power-words").replaceChildren(el("span", { className: "sr-only" }, `${kw(p.home)}: `),
     el("span", { className: "mood" }, `${zone.face} ${zone.words}`));
