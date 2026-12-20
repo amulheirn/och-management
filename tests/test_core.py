@@ -932,7 +932,7 @@ def test_photos_for_the_home_page(tmp_path):
     assert shown["next"] == 3600 and shown["count"] == 2
     beach = next(photos.current(3600, now=t * 3600)["photo"] for t in range(2)
                  if photos.current(3600, now=t * 3600)["photo"]["album"])
-    assert beach == {"id": beach["id"], "album": "2019-06-12 Cornwall", "taken": "2019-06-12"}
+    assert beach == {"id": beach["id"], "album": "2019-06-12 Cornwall", "taken": "2019-06-12", "place": None}
     assert photos.file(beach["id"])[1] == "image/jpeg" and photos.file("../secret.jpg") is None
     photos.scan(tmp_path / "not-mounted")
     assert photos.found == [] and "is the share mounted" in photos.error
@@ -1573,3 +1573,30 @@ def test_server_page_and_alarm(tmp_path, monkeypatch):
     with TestClient(create_app(load_config(path), path)) as client:
         made[0].poller.devices["Pi"].state.update(status="warning", alerts=["CPU at 99% (limit 90%)"])
         assert client.get("/api/down").json()["warnings"] == []  # kept off the Home page
+
+
+def test_photo_place_from_gps(tmp_path):
+    import gzip, struct
+    from homenms.photos import exif
+    from homenms.places import Places
+    # Exif with a GPS directory only: 50° 12' 36" N, 5° 28' 48" W (St Ives).
+    entries = [(1, 2, 2, int.from_bytes(b"N\0\0\0", "big")), (2, 5, 3, 0), (3, 2, 2, int.from_bytes(b"W\0\0\0", "big")), (4, 5, 3, 0)]
+    gps_at = 8 + 2 + 12 + 4
+    data_at = gps_at + 2 + 12 * len(entries) + 4
+    lat, lon = data_at, data_at + 24
+    entries[1], entries[3] = (2, 5, 3, lat), (4, 5, 3, lon)
+    tiff = b"MM\0\x2a" + struct.pack(">I", 8) + struct.pack(">H", 1) + struct.pack(">HHII", 0x8825, 4, 1, gps_at) + b"\0" * 4
+    tiff += struct.pack(">H", len(entries)) + b"".join(struct.pack(">HHII", *e) for e in entries) + b"\0" * 4
+    tiff += struct.pack(">6I", 50, 1, 12, 1, 36, 1) + struct.pack(">6I", 5, 1, 28, 1, 48, 1)
+    app1 = b"Exif\0\0" + tiff
+    photo = tmp_path / "p.jpg"
+    photo.write_bytes(b"\xff\xd8\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + b"\xff\xda\0\2")
+    day, gps = exif(photo)
+    assert day is None and abs(gps[0] - 50.21) < 1e-6 and abs(gps[1] + 5.48) < 1e-6
+    path = tmp_path / "places.tsv.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        f.write("St Ives\tEngland\tGB\t50.2108\t-5.4808\nPenzance\tEngland\tGB\t50.1186\t-5.5371")
+    places = Places(path)
+    places.prepare()
+    assert places.name(*gps) == "St Ives, England"
+    assert places.name(10.0, 10.0) is None

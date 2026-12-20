@@ -24,6 +24,7 @@ from .energy import day_energy, solar_top, usage_scale
 from .hosts import Hosts, arp_table
 from .presence import WIFI, visits
 from .photos import Photos
+from .places import Places
 from .sun import daylight
 from .topology import Topology
 from .weather import Weather
@@ -94,7 +95,8 @@ class Runtime:
         self.hosts.backfill(s.id for s in config.logs if s.type == "syslog")
         WIFI.hosts = self.hosts  # so the car's check can see what the firewall has logged
         self.arp: Optional[asyncio.Task] = None
-        self.photos, self.weather, self.calendars = Photos(), Weather(), Calendars()
+        self.places = Places(config.database.with_name("places.tsv.gz"))
+        self.photos, self.weather, self.calendars = Photos(self.places.name), Weather(), Calendars()
         self.photo_task: Optional[asyncio.Task] = None
         self.scales: Dict[str, Any] = {}  # device: (when worked out, the power gauge's scale)
         self.rescan = asyncio.Event()
@@ -116,6 +118,8 @@ class Runtime:
             self.rescan.clear()
             try:
                 await asyncio.to_thread(self.photos.scan, self.config.slideshow_folder)
+                if self.photos.found:
+                    await asyncio.to_thread(self.places.prepare)
             except Exception:
                 log.exception("looking for photos failed")
             try:

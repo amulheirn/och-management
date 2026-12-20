@@ -236,7 +236,10 @@ async function loadPhoto() {
     photo.src = $("backdrop").src = image.src;
     // A folder named "2019-06-12 Cornwall" says Cornwall: the date is said anyway, more kindly.
     const album = data.photo.taken ? data.photo.album.replace(/^\d{4}[-_. ]\d{2}(?:[-_. ]\d{2})?[\s_–-]*/, "") : data.photo.album;
-    const words = [album, when(data.photo.taken)].filter(Boolean);
+    // The place, from where the camera was; left out when the album already says it.
+    const place = data.photo.place && !album.toLowerCase().includes(data.photo.place.split(",")[0].toLowerCase())
+      ? `📍 ${data.photo.place}` : "";
+    const words = [album, place, when(data.photo.taken)].filter(Boolean);
     $("caption").hidden = !words.length;
     $("caption").textContent = words.join(" · ");
     photo.alt = words.length ? `Photo: ${words.join(", ")}` : "A family photo";
@@ -389,7 +392,7 @@ function showPower(p) {
     word: zone ? zone.word : "NO READING", title: reading ? `Using ${kw(p.home)} now, ${zone.words}` : "No reading" });
   const solar = p.up && p.solar != null ? Math.max(0, p.solar) : null, top = p.scale.solar_top || 4000;
   const st = solar == null ? null : Math.min(1, solar / top);
-  const sunWord = solar == null ? "NO READING" : solar < 50 ? "NONE" : st < 1 / 3 ? "A LITTLE" : st < 2 / 3 ? "GOOD" : "GREAT";
+  const sunWord = solar == null ? "NO READING" : solar < 50 ? "NONE" : st < 1 / 3 ? "LOW" : st < 2 / 3 ? "GOOD" : "GREAT";
   drawGauge($("solar-gauge"), { t: st, goodness: x => x, number: solar == null ? "–" : kwNumber(solar), unit: "kW",
     word: sunWord, title: solar == null ? "No solar reading" : `The sun is making ${kw(solar)} now` });
   drawBattery($("battery-gauge"), p.up ? p.charge : null);

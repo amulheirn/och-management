@@ -11,7 +11,7 @@ import random
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger(__name__)
 
@@ -24,28 +24,33 @@ SEED = 289
 
 def taken(path: Path) -> Optional[str]:
     """The day a JPEG says it was taken (its Exif DateTimeOriginal), as YYYY-MM-DD."""
+    return exif(path)[0]
+
+
+def exif(path: Path) -> Tuple[Optional[str], Optional[Tuple[float, float]]]:
+    """The day a JPEG says it was taken (YYYY-MM-DD) and where (latitude, longitude), as far as it says."""
     try:
         with open(path, "rb") as f:
             data = f.read(256 * 1024)
         if data[:2] != b"\xff\xd8":
-            return None
+            return None, None
         i = 2
         while i + 4 <= len(data) and data[i] == 0xFF:
             marker, length = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
             if marker == 0xE1 and data[i + 4:i + 10] == b"Exif\0\0":
-                return _exif_day(data[i + 10:i + 2 + length])
+                return _exif(data[i + 10:i + 2 + length])
             if marker == 0xDA:  # the picture itself: no Exif before it
-                return None
+                break
             i += 2 + length
     except (OSError, ValueError, IndexError):
         pass
-    return None
+    return None, None
 
 
-def _exif_day(tiff: bytes) -> Optional[str]:
+def _exif(tiff: bytes) -> Tuple[Optional[str], Optional[Tuple[float, float]]]:
     order = {b"II": "little", b"MM": "big"}.get(tiff[:2])
     if not order:
-        return None
+        return None, None
     u16 = lambda at: int.from_bytes(tiff[at:at + 2], order)
     u32 = lambda at: int.from_bytes(tiff[at:at + 4], order)
 
@@ -64,8 +69,29 @@ def _exif_day(tiff: bytes) -> Optional[str]:
         start = u32(value)
         return tiff[start:start + 19].decode("ascii", "replace")
 
-    found = None
+    def degrees(kind: int, count: int, value: int) -> Optional[float]:  # three RATIONALs: degrees, minutes, seconds
+        if kind != 5 or count != 3:
+            return None
+        at = u32(value)
+        parts = [u32(at + 8 * n) / u32(at + 8 * n + 4) if u32(at + 8 * n + 4) else 0.0 for n in range(3)]
+        return parts[0] + parts[1] / 60 + parts[2] / 3600
+
+    found, gps = None, None
     for tag, kind, count, value in entries(u32(4)):
+        if tag == 0x8825:  # the GPS directory
+            seen: Dict[int, Any] = {}
+            for tag2, kind2, count2, value2 in entries(u32(value)):
+                if tag2 in (1, 3) and kind2 == 2:  # N/S, E/W: short enough to sit in the entry itself
+                    seen[tag2] = tiff[value2:value2 + 1]
+                elif tag2 in (2, 4):
+                    seen[tag2] = degrees(kind2, count2, value2)
+            if seen.get(2) is not None and seen.get(4) is not None:
+                lat = -seen[2] if seen.get(1) == b"S" else seen[2]
+                lon = -seen[4] if seen.get(3) == b"W" else seen[4]
+                if -90 <= lat <= 90 and -180 <= lon <= 180 and (lat, lon) != (0.0, 0.0):
+                    gps = (lat, lon)
+            continue
+
         if tag == 0x8769:  # the Exif directory, with the time the shutter went
             for tag2, kind2, count2, value2 in entries(u32(value)):
                 if tag2 in (0x9003, 0x9004):
@@ -75,21 +101,23 @@ def _exif_day(tiff: bytes) -> Optional[str]:
         elif tag == 0x0132 and not found:  # when the file was last changed: second best
             found = text(kind, count, value)
     try:
-        return dt.datetime.strptime(found or "", "%Y:%m:%d %H:%M:%S").date().isoformat()
+        day = dt.datetime.strptime(found or "", "%Y:%m:%d %H:%M:%S").date().isoformat()
     except ValueError:
-        return None
+        day = None
+    return day, gps
 
 
 class Photos:
     """The photos found in the folder, looked through again from time to time."""
 
-    def __init__(self) -> None:
+    def __init__(self, places: Optional[Callable[[float, float], Optional[str]]] = None) -> None:
+        self.places = places  # (latitude, longitude) -> a place's name, if one is near
         self.folder: Optional[Path] = None
         self.found: List[Tuple[str, str]] = []  # (id, path within the folder), in path order
         self.paths: Dict[str, str] = {}
         self.error: Optional[str] = None
         self.scanned: Optional[float] = None
-        self.days: Dict[str, Optional[str]] = {}
+        self.days: Dict[str, Tuple[Optional[str], Optional[Tuple[float, float]]]] = {}
         self.order: Tuple[int, int, List[int]] = (-1, 0, [])
         self.lock = threading.Lock()
 
@@ -161,10 +189,11 @@ class Photos:
                 return result
             key, relative = self.found[self._pick(slot + offset, len(self.found))]
             if key not in self.days:
-                self.days[key] = taken(self.folder / relative) if relative.lower().endswith((".jpg", ".jpeg")) else None
-            day = self.days[key]
+                self.days[key] = exif(self.folder / relative) if relative.lower().endswith((".jpg", ".jpeg")) else (None, None)
+            day, gps = self.days[key]
         parent = Path(relative).parent
-        result["photo"] = {"id": key, "album": parent.name if str(parent) != "." else "", "taken": day}
+        place = self.places(*gps) if gps and self.places else None
+        result["photo"] = {"id": key, "album": parent.name if str(parent) != "." else "", "taken": day, "place": place}
         return result
 
     def file(self, key: str) -> Optional[Tuple[Path, str]]:

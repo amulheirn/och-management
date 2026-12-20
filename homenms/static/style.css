@@ -476,8 +476,8 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
 .power .gauges { display: flex; align-items: flex-end; justify-content: center; gap: 6px; }
 .power .gauges figure { margin: 0; text-align: center; }
 .power .gauges figcaption { font-size: 13px; font-weight: 600; margin-top: 2px; }
-.power .dial { display: block; width: 130px; height: auto; }
-.power .tube { display: block; width: 78px; height: auto; }
+.power .dial { display: block; width: 165px; height: auto; }
+.power .tube { display: block; width: 100px; height: auto; }
 .dial path { fill: none; stroke-width: 15; transition: opacity .6s; }
 .dial .g-unlit { opacity: .16; }
 .dial .g-ring { fill: #e9e9e9; }
