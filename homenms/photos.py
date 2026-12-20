@@ -5,9 +5,11 @@ and the photos are shuffled once per pass, so each one is shown before any comes
 """
 import datetime as dt
 import hashlib
+import html
 import logging
 import os
 import random
+import re
 import threading
 import time
 from pathlib import Path
@@ -29,22 +31,63 @@ def taken(path: Path) -> Optional[str]:
 
 def exif(path: Path) -> Tuple[Optional[str], Optional[Tuple[float, float]]]:
     """The day a JPEG says it was taken (YYYY-MM-DD) and where (latitude, longitude), as far as it says."""
+    return metadata(path)[:2]
+
+
+def metadata(path: Path) -> Tuple[Optional[str], Optional[Tuple[float, float]], Optional[str]]:
+    """The day a JPEG was taken, where (latitude, longitude), and the place's name if an app has written one in
+    (XMP or IPTC: Lightroom, Apple Photos and the like), each as far as the file says."""
+    day, gps, xmp, iptc = None, None, None, None
     try:
         with open(path, "rb") as f:
-            data = f.read(256 * 1024)
+            data = f.read(512 * 1024)
         if data[:2] != b"\xff\xd8":
-            return None, None
+            return None, None, None
         i = 2
         while i + 4 <= len(data) and data[i] == 0xFF:
             marker, length = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
-            if marker == 0xE1 and data[i + 4:i + 10] == b"Exif\0\0":
-                return _exif(data[i + 10:i + 2 + length])
-            if marker == 0xDA:  # the picture itself: no Exif before it
+            body = data[i + 4:i + 2 + length]
+            if marker == 0xE1 and body.startswith(b"Exif\0\0"):
+                day, gps = _exif(body[6:])
+            elif marker == 0xE1 and body.startswith(XMP):
+                xmp = _xmp_place(body[len(XMP):].decode("utf-8", "replace"))
+            elif marker == 0xED and body.startswith(b"Photoshop 3.0\0"):
+                iptc = _iptc_place(body)
+            elif marker == 0xDA:  # the picture itself: nothing more to read before it
                 break
             i += 2 + length
     except (OSError, ValueError, IndexError):
         pass
-    return None, None
+    return day, gps, xmp or iptc
+
+
+XMP = b"http://ns.adobe.com/xap/1.0/\0"
+
+
+def _place(where: Optional[str], city: Optional[str], state: Optional[str], country: Optional[str]) -> Optional[str]:
+    """The most particular two of them: "Tate Modern, London", "London, England", or just "France"."""
+    parts = [p.strip() for p in (where, city, state, country) if p and p.strip()]
+    parts = list(dict.fromkeys(parts))[:2]
+    return ", ".join(parts) or None
+
+
+def _xmp_place(xml: str) -> Optional[str]:
+    def field(name: str) -> Optional[str]:  # written either as an attribute or as an element
+        found = (re.search(rf'{name}="([^"]*)"', xml) or re.search(rf"<{name}>([^<]*)</{name}>", xml))
+        return html.unescape(found.group(1)) if found else None
+    return _place(field("Iptc4xmpCore:Location"), field("photoshop:City"), field("photoshop:State"),
+                  field("photoshop:Country"))
+
+
+def _iptc_place(block: bytes) -> Optional[str]:
+    found: Dict[int, str] = {}
+    i = block.find(b"\x1c\x02")
+    while 0 <= i and i + 5 <= len(block) and block[i] == 0x1C:
+        tag, size = block[i + 2], int.from_bytes(block[i + 3:i + 5], "big")
+        if block[i + 1] == 2 and tag in (90, 92, 95, 101) and tag not in found:
+            found[tag] = block[i + 5:i + 5 + size].decode("utf-8", "replace")
+        i += 5 + size
+    return _place(found.get(92), found.get(90), found.get(95), found.get(101))
 
 
 def _exif(tiff: bytes) -> Tuple[Optional[str], Optional[Tuple[float, float]]]:
@@ -117,7 +160,7 @@ class Photos:
         self.paths: Dict[str, str] = {}
         self.error: Optional[str] = None
         self.scanned: Optional[float] = None
-        self.days: Dict[str, Tuple[Optional[str], Optional[Tuple[float, float]]]] = {}
+        self.days: Dict[str, Tuple[Optional[str], Optional[Tuple[float, float]], Optional[str]]] = {}
         self.order: Tuple[int, int, List[int]] = (-1, 0, [])
         self.lock = threading.Lock()
 
@@ -189,10 +232,10 @@ class Photos:
                 return result
             key, relative = self.found[self._pick(slot + offset, len(self.found))]
             if key not in self.days:
-                self.days[key] = exif(self.folder / relative) if relative.lower().endswith((".jpg", ".jpeg")) else (None, None)
-            day, gps = self.days[key]
+                self.days[key] = metadata(self.folder / relative) if relative.lower().endswith((".jpg", ".jpeg")) else (None, None, None)
+            day, gps, written = self.days[key]
         parent = Path(relative).parent
-        place = self.places(*gps) if gps and self.places else None
+        place = written or (self.places(*gps) if gps and self.places else None)
         result["photo"] = {"id": key, "album": parent.name if str(parent) != "." else "", "taken": day, "place": place}
         return result
 

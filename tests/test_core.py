@@ -1600,3 +1600,17 @@ def test_photo_place_from_gps(tmp_path):
     places.prepare()
     assert places.name(*gps) == "St Ives, England"
     assert places.name(10.0, 10.0) is None
+
+
+def test_photo_place_written_in(tmp_path):
+    import struct
+    from homenms.photos import metadata
+    xmp = (b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><rdf:Description photoshop:City=\"St Ives\" "
+           b"photoshop:State=\"Cornwall\" photoshop:Country=\"United Kingdom\"/></x:xmpmeta>")
+    photo = tmp_path / "a.jpg"
+    photo.write_bytes(b"\xff\xd8\xff\xe1" + struct.pack(">H", len(xmp) + 2) + xmp + b"\xff\xda\0\2")
+    assert metadata(photo) == (None, None, "St Ives, Cornwall")
+    record = lambda tag, text: b"\x1c\x02" + bytes([tag]) + struct.pack(">H", len(text)) + text
+    iptc = b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0\0\0\0\0" + record(92, b"Harbour") + record(90, b"Mousehole")
+    photo.write_bytes(b"\xff\xd8\xff\xed" + struct.pack(">H", len(iptc) + 2) + iptc + b"\xff\xda\0\2")
+    assert metadata(photo)[2] == "Harbour, Mousehole"
