@@ -282,126 +282,123 @@ if (document.fullscreenEnabled) {
   $("time").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); });
 }
 
-// --- power: an old ammeter the children can read, and today's energy ---
-// Thirds of the scale: lower than usual, usual, more than usual. "Usual" is learned from this house's own readings,
-// so the kilowatts aren't evenly spaced, as on many an old meter: each third covers its own stretch of them.
-const ZONES = [  // words for screen readers: on screen, the needle and the paint say it
-  { paint: "#4f8a3c", words: "less than usual" },
-  { paint: "#d19a1e", words: "about usual" },
-  { paint: "#b23a2a", words: "more than usual" },
+// --- power: two round gauges (use, solar) and the battery's tube, for the children to read at a glance ---
+// The use gauge's thirds: lower than usual, usual, more than usual. "Usual" is learned from this house's own readings,
+// so each third covers its own stretch of kilowatts.
+const ZONES = [
+  { word: "LOW", words: "less than usual" },
+  { word: "USUAL", words: "about usual" },
+  { word: "HIGH", words: "more than usual" },
 ];
-// The face's centre; the needle's pivot, near the top; the scale's radius around the pivot; how far the needle swings each way.
-const METER = { cx: 120, cy: 120, px: 120, py: 80, r: 88, sweep: 50 };
 const kw = watts => `${(watts / 1000).toFixed(watts < 10000 ? 1 : 0)} kW`;
+const kwNumber = watts => (watts / 1000).toFixed(watts < 10000 ? 1 : 0);
 function where(watts, scale) {  // 0 (left) to 1 (right), each zone a third of the scale
   if (watts <= scale.low) return Math.max(0, watts / scale.low) / 3;
   if (watts <= scale.high) return 1 / 3 + (watts - scale.low) / (scale.high - scale.low) / 3;
   return 2 / 3 + Math.min(1, (watts - scale.high) / (scale.top - scale.high)) / 3;
 }
-const swing = t => (t - 0.5) * 2 * METER.sweep;  // degrees from straight down: left of it is negative
-function onScale(degrees, r) {
-  const a = degrees * Math.PI / 180;
-  return [METER.px + r * Math.sin(a), METER.py + r * Math.cos(a)];
-}
 // svg() takes text, not children: this one takes children.
 const part = (tag, attrs, ...children) => { const n = svg(tag, attrs); n.append(...children); return n; };
-const shade = (id, kind, attrs, stops) => part(kind, { id, ...attrs },
-  ...stops.map(([offset, color, opacity = 1]) => svg("stop", { offset, "stop-color": color, "stop-opacity": opacity })));
-let dialScale = null;
-function drawDial(scale) {
-  const gauge = $("gauge"), { cx, cy, px, py, r } = METER;
-  gauge.setAttribute("viewBox", "0 0 240 240");
-  const defs = part("defs", {},
-    shade("am-bakelite", "linearGradient", { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, "#3a3633"], [0.5, "#161412"], [1, "#050505"]]),
-    shade("am-brass", "linearGradient", { x1: 0, y1: 0, x2: 1, y2: 1 },
-      [[0, "#f1d48a"], [0.22, "#b8913f"], [0.45, "#e8c776"], [0.7, "#8c6a26"], [1, "#d6b264"]]),
-    shade("am-face", "radialGradient", { cx: 0.46, cy: 0.42, r: 0.62 }, [[0, "#fbf5e3"], [0.7, "#efe5c8"], [1, "#d8c9a0"]]),
-    shade("am-boss", "radialGradient", { cx: 0.38, cy: 0.32, r: 0.7 }, [[0, "#4a4744"], [0.55, "#151311"], [1, "#000"]]),
-    shade("am-glass", "linearGradient", { x1: 0, y1: 0, x2: 0.75, y2: 0.75 }, [[0, "#fff", 0.32], [0.42, "#fff", 0.08], [0.43, "#fff", 0]]));
-  const arc = (r, d0, d1) => { const [x0, y0] = onScale(d0, r), [x1, y1] = onScale(d1, r); return `M${x0},${y0}A${r},${r} 0 0 0 ${x1},${y1}`; };
-  const tick = (degrees, from, to, width) => { const [x0, y0] = onScale(degrees, from), [x1, y1] = onScale(degrees, to);
-    return svg("line", { x1: x0, y1: y0, x2: x1, y2: y1, "stroke-width": width, class: "am-ink" }); };
-  // Kilowatts marked along the scale: a round step that gives at most six numbers, finer ticks between.
-  const top = scale.top / 1000, at = v => swing(where(v * 1000, scale));
-  const step = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50].find(n => top / n <= 6) ?? 100;
-  const minor = step / ([0.2, 2, 20].includes(step) ? 4 : 5);
-  const majors = [];
-  for (let v = 0; v <= top + 1e-9; v += step) majors.push(+v.toFixed(3));
-  if (majors[majors.length - 1] < top - 1e-9) majors.push(top);
-  const ticks = [];
-  let last = -Infinity;
-  for (let v = 0; v <= top + 1e-9; v += minor) {  // where the scale is squeezed, fewer of them
-    const d = at(+v.toFixed(3));
-    if (majors.some(m => Math.abs(m - v) < 1e-6) || d - last < 1.6) continue;
-    ticks.push(tick(d, r, r + 7, 0.7));
-    last = d;
+// Red (0) to green (1), through orange and yellow.
+const hue = t => `hsl(${Math.round(Math.max(0, Math.min(1, t)) * 120)} 78% 47%)`;
+
+// A round gauge: a thick arc open at the bottom, coloured up to the reading, and a dark disc with the number.
+// goodness(t) says how good a reading at t is (1 green, 0 red): low use is good, lots of sun is good.
+const ARC = { cx: 100, cy: 100, r: 78, width: 15, from: -135, to: 135, pieces: 60 };
+function arcPoint(degrees, r) {  // degrees clockwise from straight up
+  const a = degrees * Math.PI / 180;
+  return [ARC.cx + r * Math.sin(a), ARC.cy - r * Math.cos(a)];
+}
+function drawGauge(node, { t, goodness, number, unit, word, title }) {
+  const { cx, cy, r, width, from, to, pieces } = ARC, span = to - from, live = t == null ? -1 : Math.max(0, Math.min(1, t));
+  const slices = [];
+  for (let i = 0; i < pieces; i++) {
+    const d0 = from + span * i / pieces, d1 = from + span * (i + 1) / pieces + 0.4;  // a hair of overlap: no seams
+    const [x0, y0] = arcPoint(d0, r), [x1, y1] = arcPoint(d1, r);
+    const lit = (i + 0.5) / pieces <= live || (i === 0 && live > 0);
+    slices.push(svg("path", { d: `M${x0},${y0}A${r},${r} 0 0 1 ${x1},${y1}`, stroke: hue(goodness((i + 0.5) / pieces)),
+      class: lit ? "g-lit" : "g-unlit" }));
   }
-  const numbers = [];  // spaced so they don't touch: the top one always shown
-  for (const v of majors) {
-    if (numbers.length && at(v) - at(numbers[numbers.length - 1]) < 9) { if (v !== top) continue; numbers.pop(); }
-    numbers.push(v);
+  const [lx, ly] = arcPoint(from, r), [rx, ry] = arcPoint(to, r);
+  const marks = [];
+  if (live >= 0) {
+    const [mx, my] = arcPoint(from + span * live, r);
+    marks.push(svg("circle", { cx: mx, cy: my, r: width / 2 + 3, fill: "#fff", stroke: hue(goodness(live)), "stroke-width": 4, class: "g-mark" }));
   }
-  const needle = part("g", { id: "needle" },
-    svg("path", { d: `M${px - 1.8},${py} L${px - 0.45},${py + r + 5} L${px + 0.45},${py + r + 5} L${px + 1.8},${py} Z`, class: "am-needle" }),
-    svg("path", { d: `M${px - 3},${py} L${px},${py - 11} L${px + 3},${py} Z`, class: "am-needle" }));
-  needle.style.transformOrigin = `${px}px ${py}px`;
-  needle.style.transform = `rotate(${METER.sweep}deg)`;  // resting on nought, until there's a reading
-  const screw = (x, y, turn) => part("g", { transform: `translate(${x} ${y}) rotate(${turn})` },
-    svg("circle", { r: 4.6, fill: "url(#am-brass)", stroke: "#6b5220", "stroke-width": 0.6 }),
-    svg("line", { x1: -3.4, y1: 0, x2: 3.4, y2: 0, stroke: "#4a3812", "stroke-width": 1 }));
-  const site = $("site")?.textContent.trim();
-  gauge.replaceChildren(defs,
-    svg("circle", { cx, cy, r: 119, fill: "url(#am-bakelite)" }),
-    svg("circle", { cx, cy, r: 110, fill: "url(#am-brass)" }),
-    svg("circle", { cx, cy, r: 101.5, fill: "#5a4418" }),
-    svg("circle", { cx, cy, r: 100, fill: "url(#am-face)" }),
-    svg("circle", { cx, cy, r: 99, fill: "none", stroke: "#000", "stroke-opacity": 0.18, "stroke-width": 3 }),
-    // The three stretches, painted under the scale.
-    ...ZONES.map((z, i) => svg("path", { d: arc(r - 5, swing(i / 3) + 0.6, swing((i + 1) / 3) - 0.6), stroke: z.paint, class: "am-paint" })),
-    svg("path", { d: arc(r, -METER.sweep, METER.sweep), class: "am-ink am-line" }),
-    svg("path", { d: arc(r + 7, -METER.sweep, METER.sweep), class: "am-ink am-line" }),
-    ...ticks, ...majors.map(v => tick(at(v), r, r + 12, 1.2)),
-    ...numbers.map(v => { const [x, y] = onScale(at(v), r + 21); return svg("text", { x, y: y + 4, "text-anchor": "middle", class: "am-number" }, String(v)); }),
-    svg("text", { x: cx, y: 52, "text-anchor": "middle", class: "am-label" }, "KILOWATT"),  // above the pivot, clear of the needle
-    ...(site ? [svg("text", { x: cx, y: 207, "text-anchor": "middle", class: "am-maker" }, site.toUpperCase())] : []),
-    screw(82, 68, 35), screw(158, 68, -20),
-    needle,
-    svg("circle", { cx: px, cy: py, r: 13, fill: "url(#am-boss)" }),
-    svg("circle", { cx: px, cy: py, r: 3, fill: "url(#am-brass)" }),
-    svg("circle", { cx, cy, r: 99, fill: "url(#am-glass)", class: "am-glass" }));
-  dialScale = JSON.stringify(scale);
+  const colour = live >= 0 ? hue(goodness(live)) : "#999";
+  node.setAttribute("viewBox", "0 0 200 190");
+  node.replaceChildren(svg("title", {}, title),
+    ...slices,
+    svg("circle", { cx: lx, cy: ly, r: width / 2 + 1, fill: hue(goodness(0)) }),  // the ends, as round caps
+    svg("circle", { cx: rx, cy: ry, r: width / 2 + 1, fill: hue(goodness(1)) }),
+    svg("circle", { cx, cy, r: r - width / 2 - 9, class: "g-ring" }),
+    svg("circle", { cx, cy, r: r - width / 2 - 13, class: "g-disc" }),
+    svg("text", { x: cx, y: cy + 6, "text-anchor": "middle", class: "g-number" }, number),
+    svg("text", { x: cx, y: cy + 24, "text-anchor": "middle", class: "g-unit" }, unit),
+    svg("line", { x1: cx - 36, y1: cy + 32, x2: cx + 36, y2: cy + 32, class: "g-rule" }),
+    svg("text", { x: cx, y: cy + 50, "text-anchor": "middle", class: "g-word", fill: colour }, word),
+    ...marks);
+}
+
+// The battery: a tube, green at the top to red at the bottom, filled to the charge, with a tag saying how full.
+const LEVELS = [  // from the top
+  { at: 75, paint: "#4caf3c" }, { at: 50, paint: "#e3c51c" }, { at: 25, paint: "#f08a1c" }, { at: 0, paint: "#e2412f" }];
+const chargeWord = c => c >= 60 ? "plenty" : c >= 30 ? "OK" : c >= 15 ? "low" : "very low";
+function drawBattery(node, charge) {
+  const x = 14, w = 26, top = 14, bottom = 206, h = bottom - top, c = charge == null ? null : Math.max(0, Math.min(100, charge));
+  const y = pct => bottom - h * pct / 100;
+  const clip = part("clipPath", { id: "bt-tube" }, svg("rect", { x, y: top, width: w, height: h, rx: w / 2 }));
+  const fill = c == null ? [] : [part("g", { "clip-path": "url(#bt-tube)" },
+    ...LEVELS.map((l, i) => svg("rect", { x, y: y(l.at + 25), width: w, height: h / 4, fill: l.paint, class: "bt-band" })),
+    svg("rect", { x, y: top, width: w, height: y(c) - top, class: "bt-empty" }),  // the empty part, greyed over
+    svg("rect", { x: x + 5, y: top + 6, width: 5, height: h - 12, rx: 2.5, class: "bt-shine" }))];
+  const tag = [];
+  if (c != null) {
+    const ty = Math.max(top + 4, Math.min(bottom - 52, y(c) - 24)), ay = Math.max(ty + 8, Math.min(ty + 40, y(c)));
+    const paint = LEVELS.find(l => c >= l.at)?.paint ?? LEVELS[3].paint;
+    tag.push(part("g", { class: "bt-tag" },
+      svg("path", { d: `M${x + w + 4},${y(c)} L${x + w + 12},${ay - 6} L${x + w + 12},${ay + 6} Z`, class: "bt-tagbox" }),
+      svg("rect", { x: x + w + 12, y: ty, width: 64, height: 48, rx: 4, class: "bt-tagbox" }),
+      svg("text", { x: x + w + 44, y: ty + 13, "text-anchor": "middle", class: "bt-now" }, "now"),
+      svg("text", { x: x + w + 44, y: ty + 31, "text-anchor": "middle", class: "bt-pct" }, `${Math.round(c)}%`),
+      svg("text", { x: x + w + 44, y: ty + 43, "text-anchor": "middle", class: "bt-word", fill: paint }, chargeWord(c))));
+  }
+  node.setAttribute("viewBox", "0 0 110 220");
+  node.replaceChildren(svg("title", {}, c == null ? "Battery: no reading" : `Battery ${Math.round(c)}% full`),
+    part("defs", {}, clip),
+    svg("rect", { x: x - 4, y: top - 4, width: w + 8, height: h + 8, rx: w / 2 + 4, class: "bt-case" }),
+    ...fill, ...tag);
 }
 
 // Where the house's power is coming from right now, in words a child can follow.
 function sources(p) {
   const supply = { "☀️ Sun": Math.max(p.solar ?? 0, 0), "🔋 Battery": Math.max(-(p.battery ?? 0), 0), "🔌 Grid": Math.max(p.grid ?? 0, 0) };
   const total = Object.values(supply).reduce((a, b) => a + b, 0);
-  const charge = p.charge != null ? ` · the battery is ${Math.round(p.charge)}% full` : "";
-  if ((p.solar ?? 0) > (p.home ?? 0) && (p.home ?? 0) > 0) return `☀️ The sun is making more than we're using!${charge}`;
-  if (!(total > 0)) return charge.replace(" · t", "T");
+  if ((p.solar ?? 0) > (p.home ?? 0) && (p.home ?? 0) > 0) return "☀️ The sun is making more than we're using!";
+  if (!(total > 0)) return "";
   const parts = Object.entries(supply).filter(([, w]) => w / total >= .05).map(([name, w]) => `${name} ${Math.round(w / total * 100)}%`);
-  return `Coming from: ${parts.join(" · ")}${charge}`;
+  return `Coming from: ${parts.join(" · ")}`;
 }
 
 function showPower(p) {
   $("power").hidden = !p.available;
   if (!p.available) return;
-  if (dialScale !== JSON.stringify(p.scale)) drawDial(p.scale);
-  const needle = $("needle");
-  if (!p.up || p.home == null) {
-    needle.classList.add("idle");
-    $("power-words").replaceChildren(el("span", { className: "mood" }, `No reading from the ${p.device} just now`));
-    $("power-from").textContent = "";
-    return;
-  }
-  const t = where(p.home, p.scale), zone = ZONES[Math.min(2, Math.floor(t * 3))];
-  needle.classList.remove("idle");
-  needle.style.transform = `rotate(${-swing(t)}deg)`;  // turned left of straight down is clockwise
-  // The dial shows how much; the number is still there for screen readers and on hover.
-  $("power-words").replaceChildren(el("span", { className: "sr-only" }, `${kw(p.home)}, ${zone.words}`));
-  $("gauge").querySelector("title")?.remove();
-  $("gauge").prepend(svg("title", {}, `Using ${kw(p.home)} now`));
-  $("power-from").textContent = sources(p);
+  const reading = p.up && p.home != null;
+  const t = reading ? where(p.home, p.scale) : null, zone = reading ? ZONES[Math.min(2, Math.floor(t * 3))] : null;
+  drawGauge($("gauge"), { t, goodness: x => 1 - x, number: reading ? kwNumber(p.home) : "–", unit: "kW",
+    word: zone ? zone.word : "NO READING", title: reading ? `Using ${kw(p.home)} now, ${zone.words}` : "No reading" });
+  const solar = p.up && p.solar != null ? Math.max(0, p.solar) : null, top = p.scale.solar_top || 4000;
+  const st = solar == null ? null : Math.min(1, solar / top);
+  const sunWord = solar == null ? "NO READING" : solar < 50 ? "NONE" : st < 1 / 3 ? "A LITTLE" : st < 2 / 3 ? "GOOD" : "GREAT";
+  drawGauge($("solar-gauge"), { t: st, goodness: x => x, number: solar == null ? "–" : kwNumber(solar), unit: "kW",
+    word: sunWord, title: solar == null ? "No solar reading" : `The sun is making ${kw(solar)} now` });
+  drawBattery($("battery-gauge"), p.up ? p.charge : null);
+  const words = reading
+    ? [el("span", { className: "sr-only" }, `Using ${kw(p.home)}, ${zone.words}. Solar ${kw(solar ?? 0)}.` +
+        (p.charge != null ? ` Battery ${Math.round(p.charge)}% full.` : ""))]
+    : [el("span", { className: "mood" }, `No reading from the ${p.device} just now`)];
+  $("power-words").replaceChildren(...words);
+  $("power-from").textContent = reading ? sources(p) : "";
   $("power").dataset.device = p.device;
 }
 

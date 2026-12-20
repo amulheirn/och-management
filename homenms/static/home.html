@@ -26,8 +26,12 @@
   </figure>
   <section id="power" class="panel power" aria-labelledby="power-title" hidden>
     <div class="meter">
-      <h2 id="power-title">Electricity usage right now</h2>
-      <svg id="gauge" viewBox="0 0 240 240" role="img" aria-labelledby="power-words"></svg>
+      <h2 id="power-title">Electricity right now</h2>
+      <div class="gauges">
+        <figure><svg id="gauge" class="dial" viewBox="0 0 200 190" role="img"></svg><figcaption>Using</figcaption></figure>
+        <figure><svg id="solar-gauge" class="dial" viewBox="0 0 200 190" role="img"></svg><figcaption>Solar</figcaption></figure>
+        <figure><svg id="battery-gauge" class="tube" viewBox="0 0 110 220" role="img"></svg><figcaption>Battery</figcaption></figure>
+      </div>
       <p id="power-words" class="words"></p>
       <p id="power-from" class="from muted"></p>
     </div>

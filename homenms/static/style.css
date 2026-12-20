@@ -469,24 +469,32 @@ a.devlink:hover, a.devlink:focus-visible { color: var(--text); background: var(-
   .home .weather { grid-area: 2 / 2; }
   .home:has(#power[hidden]) .frame { grid-row: 1 / 3; }
 }
-.power { margin: 0; padding: 16px 20px; display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.power { margin: 0; padding: 16px 20px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: start; }
 .power h2 { font-size: 15px; margin-bottom: 6px; }
 .power .meter { text-align: center; }
-/* An old ammeter: brass and Bakelite, a cream face, a needle hanging from a pivot. A real object, so it keeps its
-   colours in the dark theme, a little dimmer. */
-#gauge { display: block; width: 100%; max-width: 200px; margin: 4px auto 0; filter: drop-shadow(0 2px 3px #0004); }
-[data-theme="dark"] #gauge { filter: brightness(.86) drop-shadow(0 2px 3px #0008); }
-#gauge .am-ink { stroke: #1d1a14; fill: none; }
-#gauge .am-line { stroke-width: .9; }
-#gauge .am-paint { fill: none; stroke-width: 3.5; opacity: .85; }
-#gauge .am-number { fill: #1d1a14; font: 11px Georgia, "Times New Roman", "DejaVu Serif", serif; }
-#gauge .am-label { fill: #1d1a14; font: 600 14px Georgia, "Times New Roman", "DejaVu Serif", serif; letter-spacing: 2px; }
-#gauge .am-maker { fill: #4a4338; font: 6.5px Georgia, "Times New Roman", "DejaVu Serif", serif; letter-spacing: 1.2px; }
-#gauge .am-needle { fill: #111; }
-#gauge .am-glass { pointer-events: none; }
-#needle { transition: transform 1.4s cubic-bezier(.34, 1.56, .64, 1); }
-#needle.idle { opacity: .3; }
-@media (prefers-reduced-motion: reduce) { #needle { transition: none; } }
+/* Two round gauges and the battery's tube, side by side. They keep their colours in the dark theme. */
+.power .gauges { display: flex; align-items: flex-end; justify-content: center; gap: 6px; }
+.power .gauges figure { margin: 0; text-align: center; }
+.power .gauges figcaption { font-size: 13px; font-weight: 600; margin-top: 2px; }
+.power .dial { display: block; width: 130px; height: auto; }
+.power .tube { display: block; width: 78px; height: auto; }
+.dial path { fill: none; stroke-width: 15; transition: opacity .6s; }
+.dial .g-unlit { opacity: .16; }
+.dial .g-ring { fill: #e9e9e9; }
+.dial .g-disc { fill: #3b3b3b; }
+.dial .g-mark { filter: drop-shadow(0 1px 2px #0006); }
+.dial .g-number { fill: #fff; font: 700 38px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.dial .g-unit { fill: #bbb; font: 600 13px system-ui, sans-serif; }
+.dial .g-rule { stroke: #888; stroke-width: 1; }
+.dial .g-word { font: 800 16px system-ui, sans-serif; letter-spacing: .5px; }
+.tube .bt-case { fill: #f4f4f4; stroke: #c9c9c9; stroke-width: 1.5; }
+.tube .bt-empty { fill: #ddd; }
+.tube .bt-shine { fill: #fff; opacity: .35; }
+.tube .bt-tagbox { fill: #3b3b3b; }
+.tube .bt-now { fill: #ccc; font: 600 10px system-ui, sans-serif; }
+.tube .bt-pct { fill: #fff; font: 700 18px system-ui, sans-serif; }
+.tube .bt-word { font: 700 10px system-ui, sans-serif; }
+[data-theme="dark"] .dial, [data-theme="dark"] .tube { filter: brightness(.9); }
 .power .words { margin: 6px 0 0; }
 .power .kw { display: block; font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .power .mood { font-size: 15px; font-weight: 600; }

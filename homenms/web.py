@@ -20,7 +20,7 @@ from .collectors.http import Icons
 from .config import Config, ConfigError
 from .configfile import ConfigEditor
 from .db import Store
-from .energy import day_energy, usage_scale
+from .energy import day_energy, solar_top, usage_scale
 from .hosts import Hosts, arp_table
 from .presence import WIFI, visits
 from .photos import Photos
@@ -295,7 +295,8 @@ def create_app(config: Config, config_path: Path) -> FastAPI:
             return {"available": False}
         name = found.device.name
         if name not in runtime.scales or now - runtime.scales[name][0] > 3600:
-            runtime.scales[name] = (now, usage_scale(runtime.store.conn, name, now))
+            runtime.scales[name] = (now, {**usage_scale(runtime.store.conn, name, now),
+                                          "solar_top": solar_top(runtime.store.conn, name, now)})
         values = {m["key"]: m["value"] for m in found.state["metrics"]}
         return {"available": True, "device": name, "up": found.state["status"] in ("up", "warning"), "updated": found.state["last_seen"],
                 **{key: values.get(f"power.{key}") for key in ("home", "solar", "battery", "grid")},

@@ -143,3 +143,14 @@ def usage_scale(conn: sqlite3.Connection, device: str, now: int) -> Dict[str, ob
     low, high = at(0.4), max(at(0.8), at(0.4) + 100)
     top = max(at(0.99) * 1.1, high * 2)
     return {"low": round(low), "high": round(high), "top": float(-(-top // 1000) * 1000), "learned": True}
+
+
+SOLAR_DEFAULT_TOP = 4000.0
+
+
+def solar_top(conn: sqlite3.Connection, device: str, now: int) -> float:
+    """The solar gauge's top (W): the most the panels have made lately, rounded up to a whole kilowatt."""
+    row = conn.execute("SELECT MAX(value) FROM samples WHERE device = ? AND metric = 'power.solar' AND ts >= ?",
+                       (device, now - SCALE_DAYS * 86400)).fetchone()
+    peak = row[0] if row and row[0] else 0
+    return float(max(1000, -(-peak // 1000) * 1000)) if peak >= 500 else SOLAR_DEFAULT_TOP
